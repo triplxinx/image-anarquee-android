@@ -16,21 +16,7 @@ cp "$studio/ANDROID.md" "$out/android-source/README.md"
 unzip -q "$archive" 'dist/brand/*' 'dist/ocr/*' 'android/assets/raster-srgb.icc' 'android/src/fi/iki/elonen/NanoHTTPD.java' -d "$out/android-source"
 
 
-# Integrate pinned Bookloom sources into the same APK (no external app required).
-book="$(mktemp -d)"
-trap 'rm -rf "$book"' EXIT
-git init -q "$book"
-git -C "$book" fetch -q --depth=1 https://github.com/triplxinx/bookloom-android.git e4f61b1fd3c94ff534d7df4b5c152d7b8b79445a
-git -C "$book" checkout -q --detach FETCH_HEAD
-test "$(git -C "$book" rev-parse HEAD)" = e4f61b1fd3c94ff534d7df4b5c152d7b8b79445a
-cp -R "$book/app/src/main/java/studio/bookloom" "$out/android-source/android/src/studio/"
-bridge="$book/bridge"
-git init -q "$bridge"
-git -C "$bridge" fetch -q --depth=1 https://github.com/triplxinx/pocket-archive-bridge.git 4c2196895eaacc9e18649cec3b58a773642a8b46
-git -C "$bridge" checkout -q --detach FETCH_HEAD
-test "$(git -C "$bridge" rev-parse HEAD)" = 4c2196895eaacc9e18649cec3b58a773642a8b46
-mkdir -p "$out/android-source/android/src/com/xxxink"
-cp -R "$bridge/app/src/main/java/com/xxxink/bridge" "$out/android-source/android/src/com/xxxink/"
+# Native modules are vendored in android/src; no cross-repository authentication.
 python3 - "$out/android-source" <<'PY'
 import pathlib, sys
 root = pathlib.Path(sys.argv[1])
