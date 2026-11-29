@@ -21,7 +21,7 @@ window.AlbumCurator=(()=>{
       <button data-cancel hidden>Cancel scan</button><p data-message role="status"></p><div data-picks></div>
       <div data-review hidden><button data-save>Accept &amp; save selected originals</button>
       <label><input type="checkbox" data-rights> I have permission to publish these selected previews.</label>
-      ${android?'<label>XXX!NK archive upload token <input type="password" autocomplete="off" data-token></label>':''}
+      ${android?'<p>Approved watermarked previews publish directly to your 777 website storage.</p>':''}
       <button data-publish>Publish selected watermarked proofs to XXX!NK</button></div></details>`;
   }
   function rank(rows,brief,titles,limit){
@@ -122,8 +122,8 @@ window.AlbumCurator=(()=>{
         if(!selected.length)throw Error('Select at least one photo.');
         if(publish&&!q('rights').checked)throw Error('Confirm permission for the selected previews.');
         const token=q('token')?.value.trim();
-        if(publish&&android&&!token)throw Error('Enter the upload token configured on your XXX!NK site.');
-        const url=android?new URL('https://xxxznx.3xink.com/'):new URL('../',location.href);
+        if(publish&&android&&!window.ArchiveNative?.publish777Proof)throw Error('Install the unified 777 build to publish locally.');
+        const url=android?new URL('https://777.xxxink.xyz/'):new URL('../',location.href);
         let csrf='';
         if(publish&&!android){url.search='?action=studio-session';const auth=await fetch(url);if(!auth.ok)throw Error('Sign in to archive admin, then retry.');csrf=(await auth.json()).csrf;}
         let done=0;
@@ -131,10 +131,17 @@ window.AlbumCurator=(()=>{
           report((publish?'Publishing':'Saving')+' '+(done+1)+' of '+selected.length+'…');
           if(!row.saved){const original=await row.blob(false);row.saved=await ArchiveIntake.saveCurated(original,row.name,a.name,row);}
           if(publish&&!row.published){
+            if(android){
+              const blob=await proof(await ArchiveIntake.savedOriginal(row.saved),a.name);
+              const jpeg=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
+              if(!ArchiveNative.publish777Proof(a.name,row.name,jpeg))throw Error('Local publication failed. Import the website in 777 Studio first.');
+              row.published=true;
+            }else{
             const form=new FormData();for(const [key,val] of Object.entries({csrf,source:'curated-proof',approved:'1',title:row.name,gallery:a.name}))form.set(key,val);
             form.set('file',await proof(await ArchiveIntake.savedOriginal(row.saved),a.name),'preview.jpg');url.search='?action=upload';
             const r=await fetch(url,{method:'POST',headers:android?{Authorization:'Bearer '+token}:{},body:form,redirect:'error'});
             if(!r.ok||!(await r.json()).public)throw Error('Site did not confirm publication. '+done+' completed. Check the site setup and retry.');row.published=true;
+            }
           }
           done++;
         }
