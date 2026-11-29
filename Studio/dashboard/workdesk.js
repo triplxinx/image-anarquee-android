@@ -140,6 +140,7 @@ window.ArchiveWorkdesk = (() => {
       return [key,['input','draft'].includes(key)?value:value.trim()];
     }));
     const original=find();
+    if(original?.leadId)row.leadId=original.leadId;
     if(original?.board && original.source===row.source)row.board=original.board;
     if(original?.wideKey && original.source===row.source){
       row.wideKey=original.wideKey;
@@ -187,6 +188,10 @@ window.ArchiveWorkdesk = (() => {
     root.querySelector('[data-desk-editor-title]').textContent=row?.name??'New opportunity';
     const links=root.querySelector('[data-desk-links]');
     links.replaceChildren();
+    if(row?.leadId){
+      const lead=document.createElement('a');lead.href='#leads';lead.dataset.openLead=row.leadId;
+      lead.className='quiet';lead.textContent='Return to tracked lead';links.append(lead);
+    }
     const current=row?.wideKey?window.WideNet.verifiedBrief(row.wideKey):null;
     const buyer=row?.wideKey?current?.application:row?.contact;
     const buy=row?.wideIdea?window.WideNet.directBuy(row.wideKey):row?.buy;
@@ -464,5 +469,17 @@ window.ArchiveWorkdesk = (() => {
     }
     return true;
   }
-  return {openSource,addScoutedBrief,addCampaign,connect(adapter){api=adapter;},mount,markup,receive,leadIsActive,marketScore,feasibility};
+  function fromLead(lead,draft,notes){
+    const rows=records();
+    const existing=rows.find(row=>row.leadId===lead.id)||rows.find(row=>lead.url && row.source===lead.url && !row.leadId);
+    const row=existing?{...existing}:{id:crypto.randomUUID(),name:lead.name,kind:'brief',
+      category:Object.hasOwn(categories,lead.lane)?lead.lane:'licensing',source:https(lead.url)||'',
+      contact:contactHref(lead.contact)?lead.contact:'',verified:false,approval:'draft',
+      notes:[lead.background,lead.contact,notes].filter(Boolean).join('\n')};
+    row.leadId=lead.id;
+    if(!row.draft)row.draft=draft;
+    if(!api.write(existing?rows.map(item=>item.id===row.id?row:item):[row,...rows]))return false;
+    selected=row.id;return true;
+  }
+  return {fromLead,openSource,addScoutedBrief,addCampaign,connect(adapter){api=adapter;},mount,markup,receive,leadIsActive,marketScore,feasibility};
 })();

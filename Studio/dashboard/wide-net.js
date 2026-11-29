@@ -326,6 +326,7 @@ window.WideNet = (() => {
         <p class="small">${esc(fit.score?'Matched '+[...new Set([...fit.cause,...fit.aesthetic,...fit.media])].join(', '):'Review the brief for fit.')}${fit.assets.length?' · '+fit.assets.length+' cleared portfolio matches':''}</p>
         <div class="row">${href(link(row.url),'Listing')}${href(link(row.official),'First-party evidence')}${href(routeLink(row.application),'Application route')}${fit.proof.measured?href(link(row.competitionSource),'Count evidence'):''}
           <button class="quiet" data-wide-edit="${esc(row.url)}">Review brief</button>
+          <button class="quiet" data-track-brief="${esc(row.url)}">Track this lead</button>
           <button class="quiet" data-wide-queue="${esc(row.url)}">Open in Workdesk</button>
         </div>
       </article>`).join(''):'<p class="small">No briefs match this view.</p>';
@@ -761,7 +762,7 @@ window.WideNet = (() => {
     recheck();
   }
   document.addEventListener('visibilitychange',recheck);
-  return {currentDemandTitles:()=>Object.entries(state.ideas).filter(([url,idea])=>verifiedBrief(url)&&market(idea,today())).map(([,idea])=>idea.title),markup,mount,receive,verifiedBrief,ideaFor,directBuy(url){
+  return {getBrief:currentBrief,currentDemandTitles:()=>Object.entries(state.ideas).filter(([url,idea])=>verifiedBrief(url)&&market(idea,today())).map(([,idea])=>idea.title),markup,mount,receive,verifiedBrief,ideaFor,directBuy(url){
     const row=verifiedBrief(url), idea=ideaFor(url);
     return row&&eligibleIdea(idea,row,today(),evidenceDays())&&recent(today(),idea.buyChecked,evidenceDays())?link(idea.buy):'';
   },eligibleWorkload(url){

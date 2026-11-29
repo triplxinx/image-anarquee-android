@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.ellis.archivedesk.studio" android:versionCode="20" android:versionName="1.18.0-albums">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.ellis.archivedesk.studio" android:versionCode="21" android:versionName="1.19.0-desk">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>

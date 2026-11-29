@@ -107,8 +107,11 @@ function pitchText(lead,choice){
   return content.trim()+'\n\n[Relevant sample link]'+(name?'\n'+name:'')+(email?'\n'+email:'');
 }
 function pitchBox(lead,choice){
+  if(!lead.angleA && !lead.angleB)return choice==='A'
+    ? '<button class="quiet" data-desk-pitch="'+lead.id+':A">Start a draft in Draft &amp; deliver</button>' : '';
+  if(!lead['angle'+choice])return '';
   if(lead.name==='Seattle Met')return '<section class="pitchbox"><h3>Research angle '+choice+'</h3><p>'+esc(pitchText(lead,choice))+'</p><p class="small">Develop and write your submission yourself under their policy.</p></section>';
-  return '<section class="pitchbox"><h3>Pitch '+choice+'</h3><p>'+esc(pitchText(lead,choice))+'</p><button class="quiet" data-copy-pitch="'+lead.id+':'+choice+'">Copy pitch '+choice+'</button> <button class="quiet" data-license-pitch="'+lead.id+':'+choice+'">Create licensing preview</button> <button class="quiet" data-studio-lead="'+lead.id+':'+choice+'">Compose in Studio</button></section>';
+  return '<section class="pitchbox"><h3>Pitch '+choice+'</h3><p>'+esc(pitchText(lead,choice))+'</p><button class="quiet" data-copy-pitch="'+lead.id+':'+choice+'">Copy pitch '+choice+'</button> <button class="quiet" data-license-pitch="'+lead.id+':'+choice+'">Create licensing preview</button> <button class="quiet" data-studio-lead="'+lead.id+':'+choice+'">Compose in Studio</button> <button class="quiet" data-desk-pitch="'+lead.id+':'+choice+'">Open in Draft &amp; deliver</button></section>';
 }
 function renderLead(lead){
   const entry=data(lead.id);
@@ -128,7 +131,7 @@ function matching(){
 }
 function renderLeadList(){
   const list=matching(),target=document.querySelector('#lead-results');
-  target.innerHTML='<div class="resultbar"><span class="small">'+list.length+' of '+leads.length+' leads</span><span class="small">Open a lead for two pitches and research.</span></div>'+
+  target.innerHTML='<div class="resultbar"><span class="small">'+list.length+' of '+leads.length+' leads</span><span class="small">Open a lead for research, pitches and follow-ups.</span></div>'+
     (list.length?'<div class="leadgrid">'+list.map(renderLead).join('')+'</div>':'<p class="noresult">No leads match those filters.</p>');
 }
 function renderLeads(){
@@ -175,9 +178,16 @@ function openRequested(){
 function render(){
   const tab=current();
   document.body.dataset.surface=tab;
-  document.querySelector('#breadcrumb').textContent='WORKSPACE / '+names[tab].toUpperCase();
+  const stages=document.querySelector('#opportunity-stages');
+  const inDesk=['wide','leads','workdesk'].includes(tab);
+  stages.hidden=!inDesk;
+  for(const link of stages.querySelectorAll('[data-stage]')){
+    if(link.dataset.stage===tab)link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  document.querySelector('#breadcrumb').textContent=(inDesk?'OPPORTUNITY DESK / ':'WORKSPACE / ')+names[tab].toUpperCase();
   document.querySelectorAll('[data-tab]').forEach(a=>{
-    if(a.dataset.tab===tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+    if(a.dataset.tab===(inDesk?'opportunities':tab))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   });
   view.innerHTML={wide:()=>window.WideNet.markup,studio:()=>window.ArchiveStudio.markup,launch:renderLaunch,leads:renderLeads,albums:renderAlbums,systems:renderSystems,merch:()=>window.Merch.markup,affiliates:()=>window.AffiliateCampaigns.markup,workdesk:() => window.ArchiveWorkdesk.markup,cards:()=>window.CardDesk.markup}[tab]();
   if(tab==='wide')window.WideNet.mount(view);
@@ -300,7 +310,7 @@ const tour = [
   {title:'Compose an image',description:'Open Authoring Studio, choose a photo or artwork, and pick a format. Try three layout directions, then export a screen image, a print PDF, or a licensing proof.',tab:'studio',action:'Open Authoring Studio'},
   {title:'Start with one design',description:'Open XXXINK merch, search for a shirt you know, and tap its name. You can change its title or try a price. Save listing draft keeps your work on this device.',tab:'merch',action:'Try the merch studio'},
   {title:'Find someone to pitch',description:'For your clothing, open Affiliates and choose a product and an audience. For paid creative jobs, open Workdesk and tap Refresh leads.',tab:'affiliates',action:'Explore Affiliates'},
-  {title:'Make a first draft',description:'In Workdesk, tap a record, review its source, then choose Fill pitch. Read and edit the draft before you share it.',tab:'workdesk',action:'Try Workdesk'},
+  {title:'Make a first draft',description:'Open Opportunity desk. Discover finds briefs, Track leads keeps your follow-ups, and Draft & deliver opens the work. Review the source, then choose Fill pitch. Read and edit the draft before you share it.',tab:'workdesk',action:'Try Workdesk'},
   {title:'Scan a trading card',description:'Open Trading cards and tap New card. Scan the front, back and edges, or import photos. Card scout checks buying routes and carries a draft into Workdesk.',tab:'cards',action:'Open trading cards'},
   {title:'Ask about any control',description:'Tap (?) to turn on help. While it shows (!), tap a control to read its instructions. Close the explanation to explore another control. Tap (!) when you want to use the app normally. Replay this tour from Quick tour.',tab:'launch',action:'Open the launch plan'}
 ];
@@ -334,6 +344,29 @@ document.querySelector('#welcome-next').onclick = () => {
 };
 try { if (!localStorage.getItem(welcomeKey)) openTour(); } catch {}
 view.addEventListener('click',async event=>{
+  const track=event.target.closest('[data-track-brief]');
+  if(track){
+    const brief=window.WideNet.getBrief(track.dataset.trackBrief);
+    if(!brief)return;
+    let lead=leads.find(item=>item.url===brief.url);
+    if(!lead){
+      lead={id:'custom-'+crypto.randomUUID(),name:brief.title,url:brief.url,researchUrl:brief.official||brief.url,
+        contact:brief.application||'',album:'',background:brief.description||'',kind:'Scouted brief',priority:2,
+        budget:brief.compensation||'Unlisted',caveat:'Check current availability and application requirements.',
+        pitch:'',angleA:'',angleB:'',lane:brief.lane};
+      state.extraLeads.push(lead);
+      if(!saved()){state.extraLeads.pop();return;}
+      leads.push(lead);
+    }
+    requestedLead=lead.id;filters={search:'',kind:'',album:'',status:''};location.hash='leads';return;
+  }
+  const handoff=event.target.closest('[data-desk-pitch]');
+  if(handoff){
+    const [id,choice]=handoff.dataset.deskPitch.split(':');
+    const lead=leads.find(item=>item.id===id);
+    if(lead && window.ArchiveWorkdesk.fromLead(lead,lead['angle'+choice]?pitchText(lead,choice):'',data(id).notes))location.hash='workdesk';
+    return;
+  }
   const el=event.target.closest('[data-step],[data-csv],[data-backup],[data-feed],[data-calendar],[data-copy-pitch],[data-open-lead],[data-license-pitch],[data-studio-lead],[data-phone-host]');
   if(!el)return;
   if(el.dataset.step!==undefined){state.step=Number(el.dataset.step);saved();render();view.querySelector('[aria-current=step]')?.focus();}
