@@ -1,0 +1,11 @@
+(()=>{
+const container=document.querySelector('main')||document.body;
+const sections=Array.from(container.children).filter(e=>/^(SECTION|ARTICLE|DIV|HEADER|ASIDE|NAV|FOOTER|H1|H2|P)$/.test(e.tagName));
+let dragging=null;
+const style=document.createElement('style');style.textContent='.pocket-handle{display:flex;gap:8px;align-items:center;background:#18181c;color:#a8f49c;padding:8px;border:1px dashed #a8f49c;touch-action:none;font:14px system-ui}.pocket-editable{outline:1px dashed #a8f49c}';document.head.append(style);
+sections.forEach((s,i)=>{s.dataset.pocketId=i;const handle=document.createElement('div');handle.className='pocket-handle';const grip=document.createElement('span');grip.textContent='↕ Section '+(i+1);handle.append(grip);for(const [label,dir] of [['↑',-1],['↓',1]]){const b=document.createElement('button');b.textContent=label;b.type='button';b.onclick=()=>{const adjacent=dir<0?s.previousElementSibling:s.nextElementSibling;if(adjacent&&adjacent.hasAttribute('data-pocket-id')){if(dir<0)container.insertBefore(s,adjacent);else container.insertBefore(adjacent,s)}};handle.append(b)}
+s.prepend(handle);grip.style.touchAction='none';grip.onpointerdown=e=>{dragging=s;grip.setPointerCapture(e.pointerId);e.preventDefault()};grip.onpointermove=e=>{if(dragging!==s)return;const other=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-pocket-id]');if(other&&other!==s&&other.parentElement===container){const r=other.getBoundingClientRect();container.insertBefore(s,e.clientY<r.top+r.height/2?other:other.nextSibling)}};grip.onpointerup=grip.onpointercancel=()=>dragging=null;
+const nodes=Array.from(s.querySelectorAll('h1,h2,h3,h4,p,figcaption,li')).filter(n=>!n.querySelector('h1,h2,h3,h4,p,figcaption,li'));if(/^(H1|H2|P)$/.test(s.tagName))nodes.unshift(s);nodes.forEach((n,j)=>{if(n===s)return;n.dataset.pocketText=j;n.contentEditable='plaintext-only';n.classList.add('pocket-editable')});});
+window.pocketChanges=()=>({version:1,order:Array.from(container.children).filter(e=>e.hasAttribute('data-pocket-id')).map(e=>Number(e.dataset.pocketId)),text:sections.flatMap(s=>Array.from(s.querySelectorAll('[data-pocket-text]')).map(n=>({section:Number(s.dataset.pocketId),node:Number(n.dataset.pocketText),text:n.textContent})))});
+document.addEventListener('click',e=>{if(e.target.closest('a,form'))e.preventDefault()},true);
+})();
