@@ -142,7 +142,7 @@ window.ArchiveIntake = (() => {
         const url = r.thumbnail?URL.createObjectURL(r.thumbnail):'';
         if(url)imageURLs.push(url);
         return '<figure class="photo-record">'+(url?'<img src="'+url+'" alt="" loading="lazy">':'<div class="photo-placeholder">Preview unavailable</div>')+
-          '<figcaption><strong>'+clean(r.name)+'</strong><small>'+clean(r.album)+(r.width?' · '+r.width+' × '+r.height:'')+'</small>'+(r.hasOriginal?'<button class="quiet" type="button" data-photo-original="'+clean(r.hash)+'">Save original</button>':'')+(r.hasEdit?'<button class="quiet" type="button" data-photo-edit-save="'+clean(r.hash)+'">Save edited image</button>':'')+((r.hasOriginal||r.hasEdit)?'<button class="quiet" type="button" data-photo-studio="'+clean(r.hash)+'">Compose in Studio</button>':'')+'<button class="quiet" type="button" data-photo-wide="'+clean(r.hash)+'">'+(r.wideEnabled===1?'Edit Wide Net tags':'Tag for Wide Net')+'</button></figcaption></figure>';
+          '<figcaption><strong>'+clean(r.name)+'</strong><small>'+clean((r.albums||[r.album]).join(' · '))+(r.width?' · '+r.width+' × '+r.height:'')+'</small>'+(r.hasOriginal?'<button class="quiet" type="button" data-photo-original="'+clean(r.hash)+'">Save original</button>':'')+(r.hasEdit?'<button class="quiet" type="button" data-photo-edit-save="'+clean(r.hash)+'">Save edited image</button>':'')+((r.hasOriginal||r.hasEdit)?'<button class="quiet" type="button" data-photo-studio="'+clean(r.hash)+'">Compose in Studio</button>':'')+'<button class="quiet" type="button" data-photo-wide="'+clean(r.hash)+'">'+(r.wideEnabled===1?'Edit Wide Net tags':'Tag for Wide Net')+'</button></figcaption></figure>';
       }).join('');
       node.querySelector('[data-photo-previous]').disabled = offset===0;
       node.querySelector('[data-photo-next]').disabled = offset+pageSize>=total;
@@ -166,8 +166,16 @@ window.ArchiveIntake = (() => {
       const context=canvas.getContext('2d',{alpha:false});
       context.fillStyle='#f4f4ee';context.fillRect(0,0,canvas.width,canvas.height);
       context.drawImage(image,0,0,canvas.width,canvas.height);
+      const samples=context.getImageData(0,0,canvas.width,canvas.height).data;
+      let red=0,blue=0,light=0,squared=0,n=0;
+      for(let i=0;i<samples.length;i+=64){
+        const lum=(samples[i]*.2126+samples[i+1]*.7152+samples[i+2]*.0722)/255;
+        light+=lum;squared+=lum*lum;red+=samples[i];blue+=samples[i+2];n++;
+      }
+      const contrast=Math.sqrt(Math.max(0,squared/n-(light/n)**2));
+      const palette=red-blue>n*14?'warm':blue-red>n*14?'cool':'neutral';
       const thumbnail=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.79));
-      return {width,height,thumbnail};
+      return {width,height,thumbnail,contrast,palette};
     } finally {
       image?.close?.();if(sourceURL)URL.revokeObjectURL(sourceURL);
     }
@@ -326,7 +334,28 @@ window.ArchiveIntake = (() => {
     });
     unsubscribeView=true;
   }
-  return {mount,bind,wideAssets,openForStudio,markup: `
+  async function saveCurated(file, name, album, info) {
+    const hash = await fingerprint(file);
+    const db = await init();
+    return new Promise((resolve,reject)=>{
+      const tx = db.transaction('images','readwrite');
+      const store = tx.objectStore('images'), read = store.get(hash);
+      read.onsuccess=()=>{
+        const row=read.result || {hash,created:Date.now(),name,album,size:file.size,type:file.type};
+        row.albums=[...new Set([...(row.albums||[row.album]),album])];
+        row.original=row.original||file;
+        row.thumbnail=row.thumbnail||info.thumbnail;
+        row.width=info.width;row.height=info.height;
+        store.put(row);
+      };
+      tx.oncomplete=()=>resolve(hash);
+      tx.onabort=()=>reject(tx.error||Error('Could not save to the gallery.'));
+    });
+  }
+  async function savedOriginal(hash){
+    return (await request('readonly',store=>store.get(hash)))?.original;
+  }
+  return {saveCurated,savedOriginal,preview,mount,bind,wideAssets,openForStudio,markup: `
     <section class="card photo-intake" id="photo-intake">
       <div class="spread"><div><p class="kicker">Image catalog</p><h2>Import photos</h2></div><span class="badge">50 per batch</span></div>
       <p>Choose the images you want to catalog. Imports are private to this browser or Android app. A thumbnail and file details are saved for each unique image.</p>

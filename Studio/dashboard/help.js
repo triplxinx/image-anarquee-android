@@ -5,6 +5,12 @@
   const back=dialog.querySelector('[data-help-back]'),next=dialog.querySelector('[data-help-next]');
   const selector='button,a[href],input,select,textarea,summary,label,[role="button"],[contenteditable="true"],[tabindex="0"],[data-desk-refresh-zone]';
   const rules=[
+    ['[data-curation] summary','Open this album’s scan and curation tools.','Choose photos in your provider or select the ZIP downloaded from Google Photos. Review the suggestions before keeping originals.'],
+    ['[data-curation] [data-rank]','Rank indexed images using your brief, image characteristics and available demand evidence.','Choose the shortlist size, tap Curate, then review the suggested images.'],
+    ['[data-curation] [data-publish]','Publish only the selected watermarked proofs to the XXX!NK gallery.','Check the selection and rights, then use your archive credentials. Originals stay in your private iA gallery.'],
+    ['[data-curation] [data-save]','Keep the full-sized selected originals in Album intake. Exact duplicates share a stored original.'],
+    ['[data-curation] [data-zip]','Select the ZIP downloaded from your Google Photos album. iA reads supported image entries one at a time.'],
+    ['[data-curation] [data-files]','Select the items from this album that iA may read. You can add several selections before curating.'],
     ['[data-tab="wide"]','Open public searches and directories or sweep supported live sources.','Review the original listing and compare its cause, aesthetic, medium and your production capacity.','Send a candidate to Workdesk for human verification and drafting.'],
     ['[data-tab="studio"],[data-photo-studio],[data-studio-lead],[data-desk-studio]','Bring in one original image and choose a digital or print format.','Set the composition and check the rights. For a print PDF, check effective source resolution.','Export the layout, or fill in the licensing brief and open a private offer.'],
     ['[data-studio-variations] summary,[data-studio-look]','Compare the same crop with the title at the top, title at the bottom, or image only.','Tap the direction you want in the main proof.'],

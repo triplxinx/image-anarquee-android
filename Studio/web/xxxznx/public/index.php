@@ -1,5 +1,12 @@
 <?php
 declare(strict_types=1);
+if (($_SERVER['HTTP_ORIGIN'] ?? '') === 'https://archive-launch-desk.internal' && ($_GET['action'] ?? '') === 'upload') {
+    header('Access-Control-Allow-Origin: https://archive-launch-desk.internal');
+    header('Vary: Origin');
+    header('Access-Control-Allow-Headers: Authorization, Content-Type');
+    header('Access-Control-Allow-Methods: POST, OPTIONS');
+    if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
+}
 // Data must be outside the public document root.
 $dir = getenv('XXXINK_DATA') ?: dirname(__DIR__).'/private';
 $webRoot = realpath($_SERVER['DOCUMENT_ROOT'] ?? '') ?: __DIR__;
@@ -109,13 +116,15 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  if($action==='logout'){session_destroy();redirect('home');}
  if($action==='upload'){
  $f=$_FILES['file']??null;if(!$f||($f['error']??null)!==UPLOAD_ERR_OK||!is_uploaded_file($f['tmp_name'])||$f['size']>100*1024*1024)fail('Upload failed or exceeds 100 MB');
+ $approvedProof=inputString($_POST,'source')==='curated-proof' && inputString($_POST,'approved')==='1';
  $mime=(new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);$types=['image/jpeg'=>'image','image/png'=>'image','image/webp'=>'image','application/pdf'=>'pdf','video/mp4'=>'video','video/webm'=>'video','text/plain'=>'text'];$kind=$types[$mime]??null;if(!$kind)fail('Unsupported format');
+ if($approvedProof && $mime!=='image/jpeg')fail('A curated proof must be a JPEG');
  $title=trim(inputString($_POST,'title'))?:pathinfo($f['name'],PATHINFO_FILENAME);$title=substr($title,0,180);$gallery=substr(trim(inputString($_POST,'gallery'))?:'General',0,100);
  if($kind==='text'){if($f['size']>200000)fail('Text too large');$body=file_get_contents($f['tmp_name']);mutate('text',function($r)use($body){$r[]=['id'=>bin2hex(random_bytes(12)),'body'=>$body,'public'=>false,'time'=>gmdate('c')];return $r;});}
  else {$id=hash_file('sha256',$f['tmp_name']);if(!is_file($dir.'/media/'.$id)&&!move_uploaded_file($f['tmp_name'],$dir.'/media/'.$id))fail('Storage failure',500);
  $cover=false;if($kind==='pdf'&&function_exists('exec')&&getenv('XXXINK_PDF_RENDER')==='1'){exec('timeout 20 pdftoppm -f 1 -l 1 -scale-to 480 -singlefile -png '.escapeshellarg($dir.'/media/'.$id).' '.escapeshellarg($dir.'/media/'.$id).' 2>/dev/null');$cover=is_file($dir.'/media/'.$id.'.png');}
- mutate('assets',function($r)use($id,$title,$gallery,$kind,$mime,$cover){if(!isset($r[$id]))$r[$id]=compact('id','title','gallery','kind','mime','cover')+['public'=>false];return $r;});}
- if($api||$studio){header('Content-Type: application/json');header('Cache-Control: private, no-store');$row=isset($id)?readRows('assets')[$id]??null:null;echo json_encode(['ok'=>true,'id'=>$id??null,'public'=>(bool)($row['public']??false)]);exit;}redirect('admin');}
+ mutate('assets',function($r)use($id,$title,$gallery,$kind,$mime,$cover,$approvedProof){if(!isset($r[$id]))$r[$id]=compact('id','title','gallery','kind','mime','cover')+['public'=>false];if($approvedProof)$r[$id]['public']=true;return $r;});}
+ if($api||$studio||$approvedProof){header('Content-Type: application/json');header('Cache-Control: private, no-store');$row=isset($id)?readRows('assets')[$id]??null:null;echo json_encode(['ok'=>true,'id'=>$id??null,'public'=>(bool)($row['public']??false)]);exit;}redirect('admin');}
  if($action==='publish'){ $id=archiveId($_POST);mutate('assets',function($r)use($id){if(isset($r[$id])){$r[$id]['public']=isset($_POST['approved']);$r[$id]['title']=substr(trim(inputString($_POST,'title') ?: $r[$id]['title']),0,180);$r[$id]['gallery']=substr(trim(inputString($_POST,'gallery') ?: $r[$id]['gallery']),0,100);}return $r;});redirect('admin');}
  if($action==='moderate'){mutate('text',function($r){foreach($r as &$x)if($x['id']===($_POST['id']??'')){$x['public']=isset($_POST['approved']);$x['body']=substr($_POST['body']??$x['body'],0,200000);}return $r;});redirect('admin');}
  fail('Unknown action',404);

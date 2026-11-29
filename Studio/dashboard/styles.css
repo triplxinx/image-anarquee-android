@@ -197,3 +197,12 @@ body{background-image:radial-gradient(#454a40 .75px,transparent .95px);backgroun
 .wide-evidence{display:block;margin-block:.5rem}
 .wide-grid fieldset{min-width:0;border:1px solid var(--line);padding:.7rem}
 .wide-grid .wide-listing strong{overflow-wrap:anywhere}
+
+.curation {padding:.75rem;border:1px solid var(--line);margin:.65rem 0}
+.curation summary {cursor:pointer;color:var(--accent);font-weight:700}
+.curation fieldset,.curation [data-review],.curation [data-picks] {display:grid;gap:.65rem;min-width:0}
+.curation fieldset {border:0;padding:0}
+.curation label {display:grid;gap:.25rem;overflow-wrap:anywhere}
+.curation [data-picks] label {grid-template-columns:auto 68px minmax(0,1fr);align-items:center}
+.curation img {width:68px;height:54px;object-fit:contain}
+.curation [data-rank]:enabled {background:#45f9a6;color:#101310}

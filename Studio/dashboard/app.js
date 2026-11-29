@@ -149,7 +149,7 @@ function renderAlbums(){
     '<label class="field">Rights status<select name="rights">'+options(['Review needed','Owned or licensed','Permission needed','Personal only'],'Review needed')+'</select></label>'+
     '<label class="field">Notes<textarea name="notes" maxlength="1500" placeholder="Source, credits, variants or release questions"></textarea></label><div><button class="primary">Add album</button></div></form>'+
     '<div class="albumlist">'+state.albums.map(a=>'<div class="albumrow"><div class="spread"><h3>'+esc(a.name)+'</h3><span class="badge '+(a.rights==='Owned or licensed'?'':'warm')+'">'+esc(a.rights)+'</span></div><p class="small">'+esc(a.notes)+'</p>'+link(a.url,'Open shared album','quiet')+
-    '<details><summary class="small">Edit album</summary><form class="formgrid" data-album-edit="'+esc(a.id)+'"><label class="field">Album name<input name="name" required maxlength="100" value="'+esc(a.name)+'"></label><label class="field">Album link<input name="url" type="url" value="'+esc(a.url)+'"></label><label class="field">Rights status<select name="rights">'+options(['Review needed','Owned or licensed','Permission needed','Personal only'],a.rights)+'</select></label><label class="field">Notes<textarea name="notes" maxlength="1500">'+esc(a.notes)+'</textarea></label><div><button class="quiet">Save changes</button></div></form></details></div>').join('')+'</div></section>'+
+    window.AlbumCurator.controls(a)+'<details><summary class="small">Edit album</summary><form class="formgrid" data-album-edit="'+esc(a.id)+'"><label class="field">Album name<input name="name" required maxlength="100" value="'+esc(a.name)+'"></label><label class="field">Album link<input name="url" type="url" value="'+esc(a.url)+'"></label><label class="field">Rights status<select name="rights">'+options(['Review needed','Owned or licensed','Permission needed','Personal only'],a.rights)+'</select></label><label class="field">Notes<textarea name="notes" maxlength="1500">'+esc(a.notes)+'</textarea></label><div><button class="quiet">Save changes</button></div></form></details></div>').join('')+'</div></section>'+
     '<section class="card"><h2>Duplicate scan</h2><p>Choose local image files after downloading an album. The scanner compares SHA-256 hashes and keeps names and hashes for later scans. Related crops, edits, and re-exports need visual review.</p><label class="field">Files to compare<input id="scan-files" type="file" accept="image/*" multiple></label>'+
     '<p id="scan-status" role="status" class="small">'+state.files.length+' unique fingerprints saved.</p><div id="scan-output"></div><h3>Overlap checklist</h3><ul class="checkslist"><li>Pick one master for an exact duplicate.</li><li>Co-locate alternate crops and stylized edits.</li><li>Confirm credit and permission before adding files to a commercial batch.</li></ul></section></div>';
 }
@@ -193,6 +193,7 @@ function render(){
   if(tab==='workdesk')window.ArchiveWorkdesk.mount(view);
   if(tab==='leads')renderLeadList();
   window.ArchiveIntake.mount(state.albums);
+  window.AlbumCurator.mount(view,state.albums);
   openRequested();
 }
 function download(filename,body,mime){

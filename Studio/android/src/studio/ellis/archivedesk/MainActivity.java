@@ -68,6 +68,8 @@ public final class MainActivity extends Activity {
         assets.put("/app.js", "text/javascript");
         assets.put("/leads.js", "text/javascript");
         assets.put("/plan.js", "text/javascript");
+        assets.put("/album-curator.js", "text/javascript");
+        assets.put("/album-sources.js", "text/javascript");
         assets.put("/intake.js", "text/javascript");
         assets.put("/idle.js", "text/javascript");
         assets.put("/licensing.js", "text/javascript");
@@ -145,6 +147,9 @@ public final class MainActivity extends Activity {
                     return new WebResourceResponse(ASSETS.get(path), "UTF-8", getAssets().open("desk" + path));
                 } catch (IOException ignored) {}
             }
+            if (!request.isForMainFrame() && "https".equals(uri.getScheme())
+                    && "xxxznx.3xink.com".equals(uri.getHost()) && uri.getPort()==-1
+                    && "/".equals(uri.getPath()) && "action=upload".equals(uri.getEncodedQuery())) return null;
             String path = uri.getPath();
             if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && uri.getPort()==-1
                 && "/wide-feed.php".equals(path) && "GET".equals(request.getMethod()) && !request.isForMainFrame()) {
@@ -188,15 +193,21 @@ public final class MainActivity extends Activity {
             boolean acceptsGeneric = false;
             for (String type : params.getAcceptTypes()) {
                 if (type != null && (type.contains("ndjson") || type.contains("jsonl")
-                    || type.equals(".imag3") || type.equals("application/octet-stream"))) acceptsGeneric = true;
+                    || type.contains("zip") || type.equals(".imag3") || type.equals("application/octet-stream"))) acceptsGeneric = true;
                 if (type != null && type.startsWith("image/")) images = true;
             }
             boolean multiple = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
-            if (images && Build.VERSION.SDK_INT >= 33) {
+            if (images) {
                 new AlertDialog.Builder(MainActivity.this)
                     .setTitle("Choose image source")
                     .setItems(new String[]{"Photos (Google Photos if enabled)", "Files and Drive"}, (dialog, which) -> {
-                        if (which == 0) openPhotoPicker(multiple);
+                        if (which == 0 && Build.VERSION.SDK_INT >= 33) openPhotoPicker(multiple);
+                        else if (which == 0) {
+                            Intent photos = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+                                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+                            try { startActivityForResult(Intent.createChooser(photos, "Choose album photos"), SELECT); }
+                            catch (ActivityNotFoundException ignored) { openFiles("image/*", multiple); }
+                        }
                         else openFiles("image/*", multiple);
                     })
                     .setOnCancelListener(dialog -> finishSelection(null))

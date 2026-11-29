@@ -761,7 +761,7 @@ window.WideNet = (() => {
     recheck();
   }
   document.addEventListener('visibilitychange',recheck);
-  return {markup,mount,receive,verifiedBrief,ideaFor,directBuy(url){
+  return {currentDemandTitles:()=>Object.entries(state.ideas).filter(([url,idea])=>verifiedBrief(url)&&market(idea,today())).map(([,idea])=>idea.title),markup,mount,receive,verifiedBrief,ideaFor,directBuy(url){
     const row=verifiedBrief(url), idea=ideaFor(url);
     return row&&eligibleIdea(idea,row,today(),evidenceDays())&&recent(today(),idea.buyChecked,evidenceDays())?link(idea.buy):'';
   },eligibleWorkload(url){
