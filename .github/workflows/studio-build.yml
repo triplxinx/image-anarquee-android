@@ -49,7 +49,7 @@ jobs:
           keytool -genkeypair -noprompt -alias "$ARCHIVE_KEY_ALIAS" -keystore "$ARCHIVE_KEYSTORE" \
             -storepass "$ARCHIVE_KEY_PASSWORD" -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=iMAG3 CI'
           bash studio-build/android-source/android/build.sh "$RUNNER_TEMP/iMAG3-Studio-Fresh.apk"
-          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/iMAG3-Studio-CI.apk" |
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/iMAG3-Studio-Fresh.apk" |
             grep -F "package: name='$ARCHIVE_APPLICATION_ID'"
       - uses: actions/upload-artifact@v4
         with:
