@@ -2,7 +2,7 @@ name: Build iMAG3 Studio
 
 on:
   push:
-    branches: [main, studio-unification]
+    branches: [main, studio-unification, 777-unified]
   pull_request:
     branches: [main]
   workflow_dispatch:
