@@ -396,6 +396,31 @@ public final class MainActivity extends Activity {
     }
 
     private final class ExportBridge {
+        @JavascriptInterface public void open777Studio() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)));
+        }
+        @JavascriptInterface public boolean publish777Proof(String album, String title, String jpeg) {
+            try {
+                String path=getSharedPreferences("host", MODE_PRIVATE).getString("root","");
+                if(path.isEmpty()||jpeg==null||jpeg.length()>16000000)return false;
+                java.io.File root=new java.io.File(path).getCanonicalFile();
+                if(!root.isDirectory()||!root.getPath().startsWith(getFilesDir().getCanonicalPath()+java.io.File.separator))return false;
+                if(album==null)album="General";
+                album=album.replaceAll("[^a-zA-Z0-9 _-]","_").trim();
+                if(album.isEmpty()||java.util.Arrays.asList("private","drafts","credentials","secrets","config","revisions","studio").contains(album.toLowerCase(java.util.Locale.ROOT)))album="General";
+                if(album.length()>80)album=album.substring(0,80);
+                String prefix="data:image/jpeg;base64,";
+                if(!jpeg.startsWith(prefix))return false;
+                byte[] bytes=android.util.Base64.decode(jpeg.substring(prefix.length()),android.util.Base64.DEFAULT);
+                if(bytes.length<4||bytes.length>10000000||(bytes[0]&255)!=255||(bytes[1]&255)!=216)return false;
+                java.io.File dir=new java.io.File(root,"galleries/"+album);if(!dir.exists()&&!dir.mkdirs())return false;
+                String hash=android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(bytes),android.util.Base64.URL_SAFE|android.util.Base64.NO_WRAP|android.util.Base64.NO_PADDING);
+                java.io.File target=new java.io.File(dir,hash+".jpg");if(target.isFile())return true;
+                java.io.File temp=java.io.File.createTempFile(".proof-",".tmp",dir);
+                try{try(java.io.FileOutputStream out=new java.io.FileOutputStream(temp)){out.write(bytes);}return temp.renameTo(target)||target.isFile();}finally{temp.delete();}
+            } catch(Exception e){return false;}
+        }
+
         @JavascriptInterface public void openPhoneHost() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, PhoneHostActivity.class)));
         }
