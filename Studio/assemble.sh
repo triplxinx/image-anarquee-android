@@ -57,6 +57,7 @@ needle = '<button class="quiet" id="export">'
 assert needle in s
 s = s.replace(needle, '<button class="quiet" type="button" onclick="if(window.ArchiveNative){ArchiveNative.openBookloom()}else{alert(\'Bookloom is available in the Android app\')}">Bookloom</button>' + needle, 1)
 s = s.replace(needle, """<button class="quiet" type="button" onclick="if(window.ArchiveNative){ArchiveNative.openArchiveBridge()}else{alert('Archive Bridge is available in the Android app')}">Archive Bridge</button>""" + needle, 1)
+s = s.replace(needle, """<button class="quiet" type="button" onclick="if(window.ArchiveNative){ArchiveNative.open777Studio()}else{alert('777 Studio is available in the Android app')}">777 Website Studio</button>""" + needle, 1)
 html.write_text(s)
 PY
 
