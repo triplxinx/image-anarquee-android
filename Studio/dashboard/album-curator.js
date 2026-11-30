@@ -8,9 +8,16 @@ window.AlbumCurator=(()=>{
     if(!sessions.has(id))sessions.set(id,{rows:[],ids:new Set(),picks:[],busy:false,message:'Choose the photos you want iA to consider.'});
     return sessions.get(id);
   };
+  let dbPromise;
+  function database(){return dbPromise||=(new Promise((resolve,reject)=>{const q=indexedDB.open('777-curation-v1',1);q.onupgradeneeded=()=>{q.result.createObjectStore('rows',{keyPath:['album','key']});q.result.createObjectStore('settings',{keyPath:'album'});};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error); }));}
+  async function store(name,mode,fn){const db=await database();return new Promise((resolve,reject)=>{const tx=db.transaction(name,mode),q=fn(tx.objectStore(name));tx.oncomplete=()=>resolve(q.result);tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}
+  function persistRow(album,row){const {blob,...data}=row;return store('rows','readwrite',t=>t.put({...data,album:String(album)}));}
+  function persistSettings(album,s){return store('settings','readwrite',t=>t.put({album:String(album),brief:s.brief||'',limit:s.limit||12,picks:s.picks.map(p=>({key:p.row.key,chosen:p.chosen,score:p.score,reason:p.reason}))}));}
+  async function restore(album,s){if(s.restored)return; if(s.loading)return s.loading;s.loading=(async()=>{const id=String(album),rows=await store('rows','readonly',t=>t.getAll(IDBKeyRange.bound([id,''],[id,'\\uffff'])));const cfg=await store('settings','readonly',t=>t.get(id));s.rows=rows.map(row=>({...row,blob:async()=>{throw Error('Reselect the source photo or ZIP to retrieve the original. Saved originals remain available.');}}));s.ids=new Set(rows.map(r=>r.key));s.brief=cfg?.brief||'';s.limit=cfg?.limit||12;s.picks=(cfg?.picks||[]).map(p=>({...p,row:s.rows.find(r=>r.key===p.key)})).filter(p=>p.row);s.message=rows.length+' photos restored. Reselect source for unsaved originals.';s.restored=true;})();try{await s.loading;}finally{s.loading=null;}}
   function controls(a){
     return `<details class="curation" data-curation="${safe(a.id)}"><summary>Scan &amp; curate this album</summary>
-      <p>Open your saved album to check its contents. Choose photos from that album or add its downloaded ZIP. Add more batches before curating.</p>
+      <p>Open the source album, select authorized photos or add a downloaded ZIP. Scan in multiple batches; thumbnails and shortlist are saved locally. Re-select source photos after restarting to fetch unsaved originals.</p>
+      <label>Google Photos album link <input type="url" data-album-link placeholder="https://photos.app.goo.gl/…"></label><button type="button" data-open-album>Open album in Google Photos</button><button type="button" data-clear-scan>Clear saved scan</button>
       <fieldset data-fields><label>Scan photos <input type="file" data-files accept="image/*" multiple></label>
       <label>Scan an album ZIP <input type="file" data-zip accept=".zip,application/zip"></label>
       ${android?'':`<details data-google-setup><summary>Connect Google Photos directly</summary><label>Google OAuth web client ID <input data-client placeholder="…apps.googleusercontent.com"></label>
@@ -69,7 +76,7 @@ window.AlbumCurator=(()=>{
         q('picks').replaceChildren();
         for(const p of s.picks){
           const label=document.createElement('label'),check=document.createElement('input'),img=document.createElement('img');
-          check.type='checkbox';check.checked=p.chosen;check.onchange=()=>p.chosen=check.checked;
+          check.type='checkbox';check.checked=p.chosen;check.onchange=()=>{p.chosen=check.checked;persistSettings(a.id,s).catch(e=>report(e.message));};
           img.src=URL.createObjectURL(p.row.thumbnail);img.alt='';img.width=96;
           img.onload=img.onerror=()=>URL.revokeObjectURL(img.src);
           label.append(check,img,document.createTextNode(p.row.name+' · '+p.reason));q('picks').append(label);
@@ -77,26 +84,31 @@ window.AlbumCurator=(()=>{
       }
       async function work(fn){
         if(s.busy)return;s.busy=true;update();
-        try{await fn();}catch(e){report(e.message||'Operation interrupted. Retry this step.');}
+        try{await restore(a.id,s);await fn();await persistSettings(a.id,s);}catch(e){report(e.message||'Operation interrupted. Retry this step.');}
         finally{s.busy=false;draw();if(!root.isConnected)mountCurrent();}
       }
       function mountCurrent(){const current=document.querySelector('#content');if(current)mount(current,albums);}
       async function scan(entries){
         let failed=0,dupes=0;
-        s.picks=[];
+        const previous=s.picks;
         for(const [index,item] of entries.entries()){
           try{
             const blob=await item.blob(true),info=await ArchiveIntake.preview(blob);
             // File selections can be compared exactly. Remote IDs are stable within this selection.
             const key=item.id||await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()).then(b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join(''));
-            if(s.ids.has(key)){dupes++;continue;}
+            if(s.ids.has(key)){const existing=s.rows.find(r=>r.key===key);if(existing)existing.blob=item.blob;dupes++;continue;}
             const width=Number(item.width)||info.width,height=Number(item.height)||info.height;
-            s.rows.push({...item,...info,width,height,group:info.palette+' '+(width>height*1.15?'landscape':height>width*1.15?'portrait':'square')});s.ids.add(key);
+            const row={...item,...info,key,width,height,group:info.palette+' '+(width>height*1.15?'landscape':height>width*1.15?'portrait':'square')};await persistRow(a.id,row);s.rows.push(row);s.ids.add(key);
           }catch{failed++;}
           finally{if(index%10===0)report('Scanning '+(index+1)+' / '+entries.length+'…');}
         }
         report(s.rows.length+' indexed in this album · '+dupes+' repeated · '+failed+' unreadable. Add more photos or tap Curate.');
       }
+      q('album-link').value=localStorage.getItem('777-album-link:'+a.id)||a.url||'';
+      q('open-album').onclick=()=>{try{const u=new URL(q('album-link').value);if(u.protocol!=='https:'||!['photos.app.goo.gl','photos.google.com'].includes(u.hostname)||u.username||u.password)throw Error('Enter a Google Photos HTTPS album link');localStorage.setItem('777-album-link:'+a.id,u.href);const link=document.createElement('a');link.href=u.href;link.target='_blank';link.rel='noopener';link.click();}catch(e){report(e.message);}};
+      q('clear-scan').onclick=()=>{if(!confirm('Clear this album scan and shortlist? Accepted originals are not deleted.'))return;work(async()=>{const id=String(a.id);await store('rows','readwrite',t=>t.delete(IDBKeyRange.bound([id,''],[id,'\\uffff'])));s.rows=[];s.ids.clear();s.picks=[];report('Scan cleared');});};
+      q('brief').onchange=()=>{s.brief=q('brief').value;persistSettings(a.id,s).catch(e=>report(e.message));};
+      q('limit').onchange=()=>{s.limit=Number(q('limit').value)||12;persistSettings(a.id,s).catch(e=>report(e.message));};
       q('files').onchange=e=>{const files=Array.from(e.target.files);e.target.value='';work(()=>scan(files.map(f=>({name:f.name,blob:async()=>f}))));};
       q('zip').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)work(async()=>scan(await AlbumSources.zipEntries(f)));};
       if(!android){
@@ -115,8 +127,8 @@ window.AlbumCurator=(()=>{
           }finally{q('cancel').hidden=q('picker').hidden=true;}
         });
       }
-      q('rank').onclick=()=>{s.picks=rank(s.rows,q('brief').value,window.WideNet?.currentDemandTitles?.()||[],Math.max(1,Math.min(60,Number(q('limit').value)||12)));
-        report('Review '+s.picks.length+' suggested photos. Uncheck any you want to leave out.');draw();};
+      q('rank').onclick=()=>{s.brief=q('brief').value;s.limit=Number(q('limit').value)||12;s.picks=rank(s.rows,q('brief').value,window.WideNet?.currentDemandTitles?.()||[],Math.max(1,Math.min(60,Number(q('limit').value)||12)));
+        report('Review '+s.picks.length+' suggested photos. Uncheck any you want to leave out.');persistSettings(a.id,s).catch(e=>report(e.message));draw();};
       async function accept(publish){
         const selected=s.picks.filter(p=>p.chosen);
         if(!selected.length)throw Error('Select at least one photo.');
@@ -129,18 +141,18 @@ window.AlbumCurator=(()=>{
         let done=0;
         for(const {row} of selected){
           report((publish?'Publishing':'Saving')+' '+(done+1)+' of '+selected.length+'…');
-          if(!row.saved){const original=await row.blob(false);row.saved=await ArchiveIntake.saveCurated(original,row.name,a.name,row);}
+          if(!row.saved){const original=await row.blob(false);row.saved=await ArchiveIntake.saveCurated(original,row.name,a.name,row);await persistRow(a.id,row);}
           if(publish&&!row.published){
             if(android){
               const blob=await proof(await ArchiveIntake.savedOriginal(row.saved),a.name);
               const jpeg=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
               if(!ArchiveNative.publish777Proof(a.name,row.name,jpeg))throw Error('Local publication failed. Import the website in 777 Studio first.');
-              row.published=true;
+              row.published=true;await persistRow(a.id,row);
             }else{
             const form=new FormData();for(const [key,val] of Object.entries({csrf,source:'curated-proof',approved:'1',title:row.name,gallery:a.name}))form.set(key,val);
             form.set('file',await proof(await ArchiveIntake.savedOriginal(row.saved),a.name),'preview.jpg');url.search='?action=upload';
             const r=await fetch(url,{method:'POST',headers:android?{Authorization:'Bearer '+token}:{},body:form,redirect:'error'});
-            if(!r.ok||!(await r.json()).public)throw Error('Site did not confirm publication. '+done+' completed. Check the site setup and retry.');row.published=true;
+            if(!r.ok||!(await r.json()).public)throw Error('Site did not confirm publication. '+done+' completed. Check the site setup and retry.');row.published=true;await persistRow(a.id,row);
             }
           }
           done++;
@@ -149,7 +161,7 @@ window.AlbumCurator=(()=>{
         ArchiveIntake.mount(albums);
       }
       q('save').onclick=()=>work(()=>accept(false));q('publish').onclick=()=>work(()=>accept(true));
-      draw();
+      s.busy=true;update();restore(a.id,s).then(()=>{q('brief').value=s.brief;q('limit').value=s.limit;}).catch(e=>report(e.message)).finally(()=>{s.busy=false;draw();});
     }
   }
   window.addEventListener('pagehide',()=>{for(const s of sessions.values())for(const close of s.cleanup||[])close();});
