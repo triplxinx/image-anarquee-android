@@ -5,6 +5,16 @@
   const back=dialog.querySelector('[data-help-back]'),next=dialog.querySelector('[data-help-next]');
   const selector='button,a[href],input,select,textarea,summary,label,[role="button"],[contenteditable="true"],[tabindex="0"],[data-desk-refresh-zone]';
   const lessonRules=[
+    ['[data-native-tool="open777Studio"]','foundry'],
+    ['[data-native-tool="openSuperpowers"]','automation'],
+    ['[data-native-tool="openBookloom"],[data-native-tool="openArchiveBridge"]','bookloom'],
+    ['[data-studio-action="offer"],[data-desk-license],[data-license-pitch]','offer'],
+    ['[data-tab="studio"],[data-photo-studio],[data-studio-lead]','studio'],
+    ['[data-tab="cards"],[data-card-action]','cards'],
+    ['[data-tab="merch"],[data-tab="affiliates"]','merch'],
+    ['[data-stage="wide"],[data-tab="opportunities"]','niche'],
+    ['[data-stage="workdesk"]','workdesk'],
+    ['#export,#import,[data-backup]','backups'],
     ['[data-genome],[data-mutate],[data-genome-save],[data-genome-load]','curate'],
     ['[data-cluster],[data-distance]','cluster'],
     ['[data-validate],[data-topic]','niche'],
@@ -23,8 +33,10 @@
     ['[data-verify-gallery]','Check the exact image checksum through local and public HTTP routes.','Review actual gallery presentation separately.'],
     ['[data-diagnostics]','Export a local troubleshooting report. Review it before sharing.'],
     ['[data-product-desk]','Save a product concept and available evidence to the Workdesk for review.'],
-    ['#resume-training,#show-welcome','Resume the exact onboarding lesson you last viewed.'],
-    ['[id^="welcome-"]','Use the onboarding lesson controls to navigate, practice or export instructions.'],
+    ['[data-native-tool="open777Studio"]','Open the Android website host and the Digital Foundry editor.','Select an experimental website root before editing or publishing.'],
+    ['[data-native-tool="openSuperpowers"]','Open the Android Termux integration and supported package tools.'],
+    ['[data-native-tool="openBookloom"]','Open the Android book project workspace.'],
+    ['[data-native-tool="openArchiveBridge"]','Open the Android archive and file workspace.'],
     ['[data-curation] summary','Open this album’s scan and curation tools.','Choose photos in your provider or select the ZIP downloaded from Google Photos. Review the suggestions before keeping originals.'],
     ['[data-curation] [data-rank]','Rank indexed images using your brief, image characteristics and available demand evidence.','Choose the shortlist size, tap Curate, then review the suggested images.'],
     ['[data-curation] [data-publish]','Publish only the selected watermarked proofs to the XXX!NK gallery.','Check the selection and rights, then use your archive credentials. Originals stay in your private iA gallery.'],
@@ -93,11 +105,6 @@
     ['[data-feed]','Export this lead directory as a JSON feed to import into another copy of the app.'],
     ['[data-csv]','Export the current outreach log as a CSV file for a spreadsheet.'],
     ['[data-c="add"]','Add a published product to the campaign list.','Enter its name and its public product page, then tap Add product.'],
-    ['#welcome-back','Go back one page in the beginner tour.'],
-    ['#welcome-skip','Close the beginner tour. You can replay it from Quick tour.'],
-    ['#show-welcome','Replay the beginner tour. You can skip it or jump directly to a workspace.'],
-    ['#welcome-next','Move to the next tour page. Finish closes the tour on the last page.'],
-    ['#welcome-action','Leave the tour and open the workspace described on this page.'],
     ['#monster-next','Reveal the next part of the idle tip.','Finish the tip to return to your workspace and trigger a lead refresh on Android.']
   ];
   const named=[

@@ -78,6 +78,8 @@ jobs:
           bash studio-build/android-source/android/build.sh "$RUNNER_TEMP/iMAG3-777-Foundry-Experimental.apk"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/iMAG3-777-Foundry-Experimental.apk" |
             grep -F "package: name='$ARCHIVE_APPLICATION_ID'"
+      - name: Check APK dashboard entry points
+        run: python3 Studio/tests/check-dashboard-apk.py "$RUNNER_TEMP/iMAG3-777-Foundry-Experimental.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: Studio-XXXINK-Webspace

@@ -304,47 +304,13 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-metric]');
 window.addEventListener('hashchange',()=>{window.scrollTo(0,0);render();});
 document.querySelector('#export').addEventListener('click',backup);
 
-const welcome = document.querySelector('#welcome');
-const welcomeKey='777.onboarding.v1';
-const tour=window.FoundryLessons;
-let training={current:tour[0].id,completed:{},seen:false,examples:false};
-try{const old=JSON.parse(localStorage.getItem(welcomeKey)||'null');if(old&&typeof old==='object')training={...training,...old,completed:old.completed||{}};}catch{}
-let tourStep=Math.max(0,tour.findIndex(x=>x.id===training.current));
-const persistTraining=()=>{try{localStorage.setItem(welcomeKey,JSON.stringify(training));}catch{}};
-const lessonDone=x=>training.completed[x.id]===x.rev;
-function showTourStep(){
- const lesson=tour[tourStep];training.current=lesson.id;persistTraining();
- document.querySelector('#welcome-title').textContent=lesson.title;
- document.querySelector('#welcome-description').textContent=lesson.why;
- const steps=document.querySelector('#welcome-steps');steps.replaceChildren();for(const text of lesson.steps){const li=document.createElement('li');li.textContent=text;steps.append(li);}
- const flow=document.querySelector('#welcome-flow');flow.replaceChildren();for(const text of lesson.flow){const span=document.createElement('span');span.textContent=text;flow.append(span);}
- const example=document.querySelector('#welcome-example');example.textContent=lesson.example;
- document.querySelector('#welcome-examples').open=training.examples;
- const select=document.querySelector('#welcome-lessons');select.replaceChildren();for(const [i,l] of tour.entries())select.add(new Option((lessonDone(l)?'✓ ':training.completed[l.id]?'UPDATED · ':'')+l.title,String(i)));select.value=String(tourStep);
- document.querySelector('#welcome-progress').textContent=tour.filter(lessonDone).length+' / '+tour.length+' completed · lesson '+(tourStep+1);
- document.querySelector('#welcome-action').href='#'+lesson.tab;
- document.querySelector('#welcome-action').textContent='Try in '+(names[lesson.tab]||'workspace')+' →';
- document.querySelector('#welcome-back').hidden=tourStep===0;
- document.querySelector('#welcome-next').textContent=tourStep===tour.length-1?'Complete & close':'Complete & continue';
- document.querySelector('#resume-training').textContent='Resume lesson · '+(tourStep+1);
+for(const button of document.querySelectorAll('[data-native-tool]')){
+  const tool=button.dataset.nativeTool;
+  if(typeof window.ArchiveNative?.[tool]!=='function')continue;
+  button.hidden=false;
+  button.onclick=()=>window.ArchiveNative[tool]();
 }
-function openTour(){if(welcome.open)return;showTourStep();welcome.showModal();}
-welcome.addEventListener('close',()=>{training.seen=true;persistTraining();});
-document.querySelector('#show-welcome').onclick=openTour;
-document.querySelector('#resume-training').onclick=openTour;
-document.querySelector('#welcome-skip').onclick=()=>welcome.close();
-document.querySelector('#welcome-action').onclick=()=>{persistTraining();welcome.close();};
-document.querySelector('#welcome-back').onclick=()=>{if(tourStep>0)tourStep--;showTourStep();};
-document.querySelector('#welcome-next').onclick=()=>{training.completed[tour[tourStep].id]=tour[tourStep].rev;persistTraining();if(tourStep===tour.length-1){showTourStep();welcome.close();}else{tourStep++;showTourStep();}};
-document.querySelector('#welcome-lessons').onchange=e=>{tourStep=Number(e.target.value);showTourStep();};
-document.querySelector('#welcome-examples').ontoggle=e=>{training.examples=e.target.open;persistTraining();};
-document.querySelector('#welcome-markup').onclick=()=>{
- const l=tour[tourStep],text='# '+l.title+'\n\n'+l.why+'\n\n## Workflow\n'+l.flow.join(' → ')+'\n\n'+l.steps.map((x,i)=>(i+1)+'. '+x).join('\n')+'\n\n## Optional example\n'+l.example;
- const blob=new Blob([text],{type:'text/markdown'});CurationManufacture.save({name:'777-lesson-'+l.id+'.md',blob}).catch(e=>toast(e.message));
-};
-window.openFoundryLesson=id=>{const i=tour.findIndex(l=>l.id===id);if(i>=0)tourStep=i;openTour();};
-showTourStep();
-if(!training.seen)openTour();
+
 view.addEventListener('click',async event=>{
   const track=event.target.closest('[data-track-brief]');
   if(track){

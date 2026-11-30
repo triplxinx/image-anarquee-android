@@ -50,6 +50,11 @@ public final class MainActivity extends Activity {
         assets.put("/cards.js","text/javascript");
         assets.put("/cards-sources.json","application/json");
         assets.put("/help.js","text/javascript");
+        assets.put("/foundry-lessons.js","text/javascript");
+        assets.put("/onboarding.js","text/javascript");
+        assets.put("/curation-genome.js","text/javascript");
+        assets.put("/deliverable-genome.js","text/javascript");
+        assets.put("/curation-manufacture.js","text/javascript");
         assets.put("/merch.js","text/javascript");
         assets.put("/brand/reactor.jpg","image/jpeg");
         assets.put("/brand/archive.json","application/json");

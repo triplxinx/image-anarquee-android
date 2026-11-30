@@ -13,20 +13,18 @@ build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 mkdir -p "$build/classes" "$build/dex" "$build/assets/desk"
 cp "$project/dist/catalog.json" "$build/assets/"
-cp "$project/dist/catalog.json" "$build/assets/desk/"
-cp -r "$project/dist/ocr" "$build/assets/desk/"
-cp -r "$project/dist/brand" "$build/assets/desk/"
 cp -r "$project/android/assets/." "$build/assets/"
-for name in album-sources.js album-curator.js wide-net-feeds.json wide-sources.js wide-tools.js wide-net.js studio-render.js studio.js cards.js cards-sources.json help.js merch.js promoters.js affiliate.js index.html styles.css app.js licensing.js leads.js plan.js intake.js idle.js workdesk.js; do
-  cp "$project/dist/$name" "$build/assets/desk/"
-done
+cp -r "$project/dist/." "$build/assets/desk/"
 "$tools/aapt2" compile --dir "$project/android/res" -o "$build/resources.zip"
-package_options=()
-ARCHIVE_APPLICATION_ID="${ARCHIVE_APPLICATION_ID:-studio.ellis.archivedesk.next}"
-if [[ -n "${ARCHIVE_APPLICATION_ID:-}" ]]; then
-  package_options=(--rename-manifest-package "$ARCHIVE_APPLICATION_ID" --custom-package studio.ellis.archivedesk.studio)
+application_id="${ARCHIVE_APPLICATION_ID:-studio.ellis.archivedesk.next}"
+if [[ ! "$application_id" =~ ^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$ ]]; then
+  printf 'Invalid ARCHIVE_APPLICATION_ID: %s\n' "$application_id" >&2
+  exit 1
 fi
-"$tools/aapt2" link "${package_options[@]}" -o "$build/base.apk" -I "$platform" --manifest "$project/android/AndroidManifest.xml" -A "$build/assets" --java "$build" "$build/resources.zip"
+sed "s/studio\.ellis\.archivedesk\.foundry\.published/$application_id.published/" \
+  "$project/android/AndroidManifest.xml" > "$build/AndroidManifest.xml"
+"$tools/aapt2" link --rename-manifest-package "$application_id" --custom-package studio.ellis.archivedesk.studio \
+  -o "$build/base.apk" -I "$platform" --manifest "$build/AndroidManifest.xml" -A "$build/assets" --java "$build" "$build/resources.zip"
 mapfile -t sources < <(find "$project/android/src" "$build/studio" -type f -name '*.java' | sort)
 if command -v javac >/dev/null; then
   javac --release 8 -classpath "$platform" -d "$build/classes" "${sources[@]}"
