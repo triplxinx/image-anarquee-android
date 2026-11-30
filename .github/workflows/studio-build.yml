@@ -27,6 +27,23 @@ jobs:
           diff -qr studio-build/android-source/dist studio-build/web/xxxznx/public/studio
           find Studio/dashboard -maxdepth 1 -name '*.js' -print0 | xargs -0 -r -n 1 node --check
           find studio-build/web -name '*.php' -print0 | xargs -0 -r -n 1 php -l
+      - name: Test media queue arrival and deduplication
+        run: |
+          python3 -m py_compile Studio/android/assets/foundry-media-worker.py
+          export HOME="$(mktemp -d)"
+          mkdir "$HOME/work"
+          printf 'Foundry test' > "$HOME/work/test.txt"
+          printf 'incomplete' > "$HOME/work/movie.mp4.partial"
+          python3 Studio/android/assets/foundry-media-worker.py "$HOME/work" --once --settle 0
+          python3 Studio/android/assets/foundry-media-worker.py "$HOME/work" --once --settle 0
+          python3 - <<'PY'
+          import pathlib, sqlite3, os
+          home=pathlib.Path(os.environ['HOME'])
+          db=sqlite3.connect(next(home.glob('.local/share/777-media-queue/*/queue.sqlite3')))
+          assert db.execute('select state,count(*) from jobs group by state').fetchall()==[('done',1)]
+          assert next((home/'work/777-Processed').glob('*/text.txt')).read_text()=='Foundry test'
+          assert (home/'work/test.txt').read_text()=='Foundry test'
+          PY
       - name: Locate Android platform and build tools
         run: |
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK location is unavailable}}"
