@@ -39,14 +39,14 @@ final class TermuxBridge {
     static int task(Activity activity,String action,String... values){
         if(!permitted(activity))return -1;
         try {
-            String bootstrap="set -eu; umask 077; d=\"$HOME/.local/share/acid-anarquee\"; mkdir -p \"$d\"; "
+            String bootstrap="set -eu; umask 077; d=\"$HOME/.local/share/foundry-exp\"; mkdir -p \"$d\"; "
                 +"script=$(mktemp \"$d/install.XXXXXXXX\"); router=$(mktemp \"$d/router.XXXXXXXX\"); "
                 +"trap 'rm -f \"$script\" \"$router\"' EXIT; "
                 +"printf '%s' \"$1\" > \"$script\"; printf '%s' \"$2\" > \"$router\"; "
                 +"mv -f \"$script\" \"$d/workbench.sh\"; mv -f \"$router\" \"$d/php-router.php\"; "
                 +"shift 2; exec bash \"$d/workbench.sh\" \"$@\"";
             String[] args=new String[6+values.length];
-            args[0]="-c";args[1]=bootstrap;args[2]="acid-anarquee";
+            args[0]="-c";args[1]=bootstrap;args[2]="foundry-exp";
             args[3]=read(activity,"workbench.sh");args[4]=read(activity,"php-router.php");args[5]=action;
             System.arraycopy(values,0,args,6,values.length);
             return send(activity,"Workbench · "+action,args);

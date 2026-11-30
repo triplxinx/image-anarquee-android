@@ -32,6 +32,7 @@ public final class TerminalActivity extends Activity {
     private final Map<Integer,Request> pending=new LinkedHashMap<>();
     private Recipe selected;
     private File cameraInput;
+    private String foundryRevision,foundryBranch;
     private PowerManager power;
     private PowerManager.OnThermalStatusChangedListener thermal;
     private final ArrayList<String> queueLines=new ArrayList<>();
@@ -63,6 +64,8 @@ public final class TerminalActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         power=getSystemService(PowerManager.class);
+        foundryRevision=getIntent().getStringExtra("foundry-revision");
+        foundryBranch=getIntent().getStringExtra("foundry-branch");
         cameraInput=com.acid.camera.AcidProject.original(this,getIntent().getStringExtra("acid-capture"));
         String path=getSharedPreferences("termux-workbench",0).getString("tree",null);
         if(path!=null)tree=Uri.parse(path);
@@ -128,6 +131,8 @@ public final class TerminalActivity extends Activity {
         panel.addView(text("Workspace & recipes",17,GREEN));
         line("Create workspace",()->task("workspace"),"Connect folder",this::pickTree);
         line("Choose workflow",this::recipe,"Browse output",this::browseOutput);
+        if(foundryRevision!=null)line("Git snapshot of draft",this::foundrySnapshot,
+            "Foundry Git log",()->task("foundry-git-log",foundryBranch));
         if(cameraInput!=null)line("Batch this capture",()->stageCapture(Recipe.IMAGES),
             "Clean + OCR capture",()->stageCapture(Recipe.SCAN));
         line("Queue & cancellation",this::queue,"Cloud copy",this::cloud);
@@ -226,7 +231,7 @@ public final class TerminalActivity extends Activity {
     }
     private void help(){
         new AlertDialog.Builder(this).setTitle("Set up Termux")
-            .setMessage("In Termux, enable allow-external-apps=true in ~/.termux/termux.properties and run termux-reload-settings. Then run termux-setup-storage and grant storage access.\n\nBack here, install a dependency pack. Tap Create workspace, then Connect folder and select Internal storage / Documents / AcidAnarquee.\n\nJobs run one at a time in Termux. Start 777 hosting separately. Tunnel tokens and cloud credentials stay inside Termux.")
+            .setMessage("In Termux, enable allow-external-apps=true in ~/.termux/termux.properties and run termux-reload-settings. Then run termux-setup-storage and grant storage access.\n\nBack here, install a dependency pack. Tap Create workspace, then Connect folder and select Internal storage / Documents / DigitalFoundry.\n\nJobs run one at a time in Termux. Start 777 hosting separately. Tunnel tokens and cloud credentials stay inside Termux.")
             .setPositiveButton("Done",null).show();
     }
     private void dependencies(){
@@ -236,7 +241,7 @@ public final class TerminalActivity extends Activity {
     }
     private void hosting(){
         String[] keys={"check","tunnel-dir","origin","start","public","tunnel-log","restart","stop"};
-        String[] labels={"Check dependencies and sessions","Prepare token directory","Probe phone host · port 8080",
+        String[] labels={"Check dependencies and sessions","Prepare token directory","Probe phone host · port 8788",
             "Start managed tunnel","Check public HTTPS","Read recent connector log","Restart dedicated tunnel","Stop dedicated tunnel"};
         menu("777 tunnel · "+TermuxBridge.DOMAIN,labels,index->{
             if(index==3||index==6)confirm("Connect the dedicated tunnel to the running 777 site using the token in Termux?",()->task(keys[index]));
@@ -249,7 +254,7 @@ public final class TerminalActivity extends Activity {
             switch(index){
                 case 0: seedWebsite();break;
                 case 1: task("php-start");break;
-                case 2: view(Uri.parse("http://127.0.0.1:8787/"));break;
+                case 2: view(Uri.parse("http://127.0.0.1:8789/"));break;
                 case 3: task("php-probe");break;
                 case 4: task("php-log");break;
                 case 5: task("php-stop");break;
@@ -265,7 +270,7 @@ public final class TerminalActivity extends Activity {
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
-        intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI,Uri.parse("content://"+WorkspaceFiles.AUTHORITY+"/document/primary%3ADocuments%2FAcidAnarquee"));
+        intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI,Uri.parse("content://"+WorkspaceFiles.AUTHORITY+"/document/primary%3ADocuments%2FDigitalFoundry"));
         startActivityForResult(intent,TREE);
     }
     private void browseOutput(){
@@ -311,7 +316,7 @@ public final class TerminalActivity extends Activity {
             if(!deviceReady())return;
             EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Configured rclone remote name");
             new AlertDialog.Builder(this).setTitle("Copy all finished outputs")
-                .setMessage("Upload workspace outputs to the remote's AcidAnarquee/output folder.")
+                .setMessage("Upload workspace outputs to the remote's DigitalFoundry/output folder.")
                 .setView(name).setNegativeButton("Cancel",null).setPositiveButton("Queue copy",(dialog,which)->{
                     String remote=name.getText().toString().trim();
                     if(!remote.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,39}")){status.setText("Enter a configured remote name.");return;}
@@ -354,7 +359,7 @@ public final class TerminalActivity extends Activity {
         if(result!=RESULT_OK||intent==null)return;
         if(request==TREE){
             Uri chosen=intent.getData();
-            if(!WorkspaceFiles.accepted(chosen)){status.setText("Select Internal storage / Documents / AcidAnarquee.");return;}
+            if(!WorkspaceFiles.accepted(chosen)){status.setText("Select Internal storage / Documents / DigitalFoundry.");return;}
             try {
                 getContentResolver().takePersistableUriPermission(chosen,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 tree=chosen;getSharedPreferences("termux-workbench",0).edit().putString("tree",tree.toString()).apply();
@@ -464,6 +469,37 @@ public final class TerminalActivity extends Activity {
         if(new StatFs((external==null?getFilesDir():external).getPath()).getAvailableBytes()<768L*1024*1024)
             throw new IllegalStateException("Keep at least 768 MiB of storage free.");
         handler.post(()->{if(!isDestroyed())status.setText("Staging · "+size/(1024*1024)+" MiB copied");});
+    }
+    private void foundrySnapshot(){
+        if(staging||!deviceReady())return;
+        if(tree==null){pickTree();return;}
+        confirm("Stage this draft through the shared workspace and commit it in private Termux Git?",()->
+            ensurePermission(()->{
+                staging=true;
+                WorkspaceFiles workspace=new WorkspaceFiles(this,tree);
+                files.execute(()->{
+                    File temp=null;
+                    try{
+                        com.xxxink.foundry.DraftStore source=new com.xxxink.foundry.DraftStore(new File(getFilesDir(),"foundry"));
+                        com.xxxink.foundry.DraftStore.Revision revision=source.revision(foundryRevision);
+                        source.validate(revision);
+                        temp=File.createTempFile("foundry-",".zip",getCacheDir());
+                        try(OutputStream output=new FileOutputStream(temp)){source.export(revision,output);}
+                        String hash;
+                        try(InputStream input=new FileInputStream(temp)){hash=WorkspaceFiles.checksum(input);}
+                        String filename=nextId()+".zip";
+                        try(InputStream input=new FileInputStream(temp)){
+                            workspace.stage(input,filename,"application/zip",96L*1024*1024,this::progress);
+                        }
+                        handler.post(()->{
+                            staging=false;
+                            if(!isDestroyed())task("foundry-snapshot",filename,hash,foundryBranch,foundryRevision);
+                        });
+                    }catch(Exception error){
+                        handler.post(()->{staging=false;if(!isDestroyed())status.setText("Git staging failed: "+error.getMessage());});
+                    }finally{if(temp!=null)temp.delete();}
+                });
+            }));
     }
     private void seedWebsite(){
         if(staging)return;

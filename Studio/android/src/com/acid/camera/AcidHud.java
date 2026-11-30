@@ -217,6 +217,8 @@ final class AcidHud {
         linkRow(links,"Authoring Studio",()->dashboard("studio"),"Workdesk",()->dashboard("workdesk"));
         linkRow(links,"Trading cards",()->dashboard("cards"),"Card scanner",this::scanCard);
         linkRow(links,"Merch",()->dashboard("merch"),"Affiliates",()->dashboard("affiliates"));
+        linkRow(links,"777 Digital Foundry",()->nativeModule(com.xxxink.foundry.FoundryActivity.class),
+            "Termux packs",()->nativeModule(com.xxxink.bridge.SuperpowerActivity.class));
         linkRow(links,"777 Hosting",()->nativeModule(WebspaceActivity.class),"Termux tools",()->nativeModule(TerminalActivity.class));
         linkRow(links,"Systems",()->dashboard("systems"),"Launch plan",()->dashboard("launch"));
         linkRow(links,"Bookloom",()->nativeModule(studio.bookloom.MainActivity.class),"Sensor lab",()->nativeModule(SensorLabActivity.class));

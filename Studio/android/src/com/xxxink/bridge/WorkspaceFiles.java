@@ -13,13 +13,13 @@ import java.util.function.LongConsumer;
 
 final class WorkspaceFiles {
     static final String AUTHORITY="com.android.externalstorage.documents";
-    static final String ROOT="primary:Documents/AcidAnarquee";
+    static final String ROOT="primary:Documents/DigitalFoundry";
     static final long LARGE=4L*1024*1024*1024, REGULAR=512L*1024*1024;
     final ContentResolver content;
     private final Uri tree;
 
     WorkspaceFiles(Context context,Uri tree) {
-        if(!accepted(tree))throw new IllegalArgumentException("Select Internal storage / Documents / AcidAnarquee.");
+        if(!accepted(tree))throw new IllegalArgumentException("Select Internal storage / Documents / DigitalFoundry.");
         this.tree=tree;content=context.getContentResolver();
     }
     static boolean accepted(Uri tree){

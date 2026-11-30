@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-state="$HOME/.local/share/acid-anarquee"
-workspace="$HOME/storage/shared/Documents/AcidAnarquee"
+state="$HOME/.local/share/foundry-exp"
+workspace="$HOME/storage/shared/Documents/DigitalFoundry"
 jobs="$state/jobs"
 site="$state/site"
 self="$state/workbench.sh"
-tunnel="$HOME/.config/777-host"
-origin=http://127.0.0.1:8080
-preview=http://127.0.0.1:8787
-public=https://777.xxxink.xyz
+tunnel="$HOME/.config/777-foundry-exp"
+origin=http://127.0.0.1:8788
+preview=http://127.0.0.1:8789
+public=https://777.xxxink.xyz # Read-only production health probe
 export OMP_THREAD_LIMIT=1 MAGICK_THREAD_LIMIT=1 MAGICK_MEMORY_LIMIT=256MiB MAGICK_MAP_LIMIT=320MiB MAGICK_DISK_LIMIT=512MiB
 
 fail(){ printf '%s\n' "$*" >&2; exit 1; }
@@ -17,7 +17,7 @@ need(){ command -v "$1" >/dev/null || fail "Install the dependency pack for $1."
 workspace_ready(){
     [[ -d "$HOME/storage/shared" ]] || fail "In Termux, run termux-setup-storage and grant access."
     mkdir -p "$workspace/input" "$workspace/output" "$jobs"
-    [[ -w "$workspace/input" && -w "$workspace/output" ]] || fail "Termux cannot write Documents/AcidAnarquee."
+    [[ -w "$workspace/input" && -w "$workspace/output" ]] || fail "Termux cannot write Documents/DigitalFoundry."
 }
 job_id(){ [[ "$1" =~ ^[a-f0-9]{16}$ ]] || fail "Invalid job ID."; }
 write(){ printf '%s\n' "$2" > "$1.tmp"; mv -f "$1.tmp" "$1"; }
@@ -50,9 +50,9 @@ space(){
 }
 boot_worker(){
     need tmux
-    session acid-queue && return 0
+    session foundry-exp-queue && return 0
     printf -v worker_command '%q %q worker' "$BASH" "$self"
-    tmux new-session -d -s acid-queue "$worker_command" 2>/dev/null || session acid-queue
+    tmux new-session -d -s foundry-exp-queue "$worker_command" 2>/dev/null || session foundry-exp-queue
 }
 submit(){
     local id="${1:-}" type="${2:-}" key="${3:-}"
@@ -82,7 +82,7 @@ run_job(){
     if [[ "$type" == backup ]]; then
         need rclone
         rclone listremotes | grep -Fxq "$key:" || fail "Configure this remote with rclone config in Termux."
-        rclone copy "$workspace/output" "$key:AcidAnarquee/output" --transfers 1 --checkers 1 --bwlimit 8M --exclude "/.stage-*/**" --immutable
+        rclone copy "$workspace/output" "$key:DigitalFoundry/output" --transfers 1 --checkers 1 --bwlimit 8M --exclude "/.stage-*/**" --immutable
         return
     fi
     local files mime max=536870912 path entry total=0
@@ -285,13 +285,13 @@ probe(){
 tunnel_start(){
     need tmux;need cloudflared;need curl
     curl --fail --silent --show-error --retry 4 --retry-connrefused --retry-delay 1 --max-time 3          --output /dev/null "$origin"
-    [[ -s "$tunnel/tunnel.token" ]] || fail "Save your connector token to ~/.config/777-host/tunnel.token in Termux."
+    [[ -s "$tunnel/tunnel.token" ]] || fail "Save your connector token to ~/.config/777-foundry-exp/tunnel.token in Termux."
     chmod 600 "$tunnel/tunnel.token"
-    session 777-tunnel && { printf 'The dedicated tunnel is already running.\n'; return; }
+    session 777-foundry-exp && { printf 'The dedicated tunnel is already running.\n'; return; }
     local launch
     printf -v launch 'exec cloudflared tunnel --no-autoupdate --loglevel info run --token-file %q >> %q 2>&1' \
         "$tunnel/tunnel.token" "$state/tunnel.log"
-    tmux new-session -d -s 777-tunnel "$launch"
+    tmux new-session -d -s 777-foundry-exp "$launch"
     printf 'Tunnel start requested. Run the public HTTPS check to verify exposure.\n'
 }
 site_install(){
@@ -319,11 +319,11 @@ site_start(){
     [[ -f "$site/public/index.php" ]] || fail "Install the bundled PHP site first."
     [[ -f "$state/php-router.php" ]] || fail "Reopen the Termux workbench to install the private PHP router."
     mkdir -p "$state/php-data"
-    session acid-php && { printf 'PHP preview is already running on %s\n' "$preview"; return; }
+    session foundry-exp-php && { printf 'PHP preview is already running on %s\n' "$preview"; return; }
     local launch
-    printf -v launch 'exec env XXXINK_DATA=%q php -S 127.0.0.1:8787 -t %q %q >> %q 2>&1' \
+    printf -v launch 'exec env XXXINK_DATA=%q php -S 127.0.0.1:8789 -t %q %q >> %q 2>&1' \
         "$state/php-data" "$site/public" "$state/php-router.php" "$state/php.log"
-    tmux new-session -d -s acid-php "$launch"
+    tmux new-session -d -s foundry-exp-php "$launch"
     printf 'PHP preview requested on %s\n' "$preview"
 }
 git_site(){
@@ -346,6 +346,46 @@ git_site(){
     esac
 }
 
+foundry_snapshot(){
+    local filename="$1" digest="$2" branch="$3" revision="$4" stage repo parent tree commit existing
+    [[ "$filename" =~ ^[a-f0-9]{16}\.zip$ && "$digest" =~ ^[a-f0-9]{64}$ &&
+       "$branch" =~ ^[a-z][a-z0-9-]{0,31}$ && "$revision" =~ ^[a-f0-9]{64}$ ]] || fail "Invalid Foundry snapshot."
+    need git;need unzip;need flock
+    workspace_ready
+    repo="$state/foundry-revisions.git"
+    exec 8>"$state/foundry-git.lock";flock 8
+    [[ -d "$repo" ]] || git init --bare "$repo" >&2
+    stage=$(mktemp -d "$state/git-stage.XXXXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+    [[ -f "$workspace/input/$filename" && ! -L "$workspace/input/$filename" ]] || fail "Snapshot missing."
+    [[ "$(stat -c %s -- "$workspace/input/$filename")" -le 100663296 ]] || fail "Snapshot too large."
+    cp "$workspace/input/$filename" "$stage/draft.zip"
+    [[ "$(sha256sum "$stage/draft.zip" | cut -d ' ' -f1)" == "$digest" ]] || fail "Snapshot checksum mismatch."
+    if unzip -Z1 "$stage/draft.zip" | grep -Eq '(^/|(^|/)\.[^/]|(^|/)(private|secrets|credentials|drafts|config)(/|$)|[^a-zA-Z0-9_ ./-])'; then
+        fail "Snapshot has a private or unsupported filename."
+    fi
+    unzip -q "$stage/draft.zip" -d "$stage/source"
+    [[ -f "$stage/source/index.html" ]] || fail "Missing static homepage."
+    export GIT_INDEX_FILE="$stage/index"
+    export GIT_AUTHOR_NAME=Foundry GIT_AUTHOR_EMAIL=foundry@localhost
+    export GIT_COMMITTER_NAME=Foundry GIT_COMMITTER_EMAIL=foundry@localhost
+    local ref="refs/heads/$branch"
+    git --git-dir="$repo" --work-tree="$stage/source" -c core.hooksPath=/dev/null add --all -- .
+    tree=$(git --git-dir="$repo" write-tree)
+    parent=$(git --git-dir="$repo" rev-parse --verify "$ref" 2>/dev/null || true)
+    if [[ -n "$parent" ]]; then
+        existing=$(git --git-dir="$repo" rev-parse "$parent^{tree}")
+        if [[ "$existing" == "$tree" ]]; then printf 'Already saved in Git: %s\n' "$parent";rm -f "$workspace/input/$filename";return;fi
+        commit=$(git --git-dir="$repo" commit-tree "$tree" -p "$parent" -m "Foundry draft $revision")
+    else
+        commit=$(git --git-dir="$repo" commit-tree "$tree" -m "Foundry draft $revision")
+        parent=0000000000000000000000000000000000000000
+    fi
+    git --git-dir="$repo" update-ref "$ref" "$commit" "$parent"
+    rm -f "$workspace/input/$filename"
+    printf 'Private Git revision: %s\n' "$commit"
+}
+
 mkdir -p "$state" "$jobs"
 case "${1:-}" in
     workspace) workspace_ready;printf 'Workspace: %s\n' "$workspace";space || fail 'Keep at least 768 MiB free.';;
@@ -363,7 +403,7 @@ case "${1:-}" in
         for command in cloudflared curl tmux php git ffmpeg magick tesseract pdftoppm rclone flock setsid; do
             if command -v "$command" >/dev/null; then printf '%-12s ready\n' "$command";else printf '%-12s missing\n' "$command";fi
         done
-        for name in 777-tunnel acid-php acid-queue; do
+        for name in 777-foundry-exp foundry-exp-php foundry-exp-queue; do
             if session "$name"; then printf '%-12s running\n' "$name";else printf '%-12s stopped\n' "$name";fi
         done
         printf 'Token file: '
@@ -371,16 +411,20 @@ case "${1:-}" in
         ;;
     origin) probe "$origin";;
     public) probe "$public";;
-    tunnel-dir) mkdir -p "$tunnel"; printf 'Place your connector token at ~/.config/777-host/tunnel.token\n';;
+    tunnel-dir) mkdir -p "$tunnel"; printf 'Place your connector token at ~/.config/777-foundry-exp/tunnel.token\n';;
     start) tunnel_start;;
-    stop) if session 777-tunnel; then tmux kill-session -t '=777-tunnel';fi;printf 'Dedicated tunnel stopped.\n';;
-    restart) probe "$origin";if session 777-tunnel; then tmux kill-session -t '=777-tunnel';fi;tunnel_start;;
+    stop) if session 777-foundry-exp; then tmux kill-session -t '=777-foundry-exp';fi;printf 'Dedicated tunnel stopped.\n';;
+    restart) probe "$origin";if session 777-foundry-exp; then tmux kill-session -t '=777-foundry-exp';fi;tunnel_start;;
     tunnel-log|php-log) case "$1" in tunnel-log) log=tunnel;; *) log=php;; esac;tail -n 60 "$state/$log.log";;
     php-install) site_install "${2:-}";;
     php-start) site_start;;
     php-probe) probe "$preview";;
-    php-stop) if session acid-php; then tmux kill-session -t '=acid-php';fi;printf 'PHP preview stopped.\n';;
+    php-stop) if session foundry-exp-php; then tmux kill-session -t '=foundry-exp-php';fi;printf 'PHP preview stopped.\n';;
     git-init|git-status|git-diff|git-log|git-commit) git_site "$1";;
+    foundry-snapshot) [[ "$#" == 5 ]] || fail "Missing snapshot arguments.";foundry_snapshot "$2" "$3" "$4" "$5";;
+    foundry-git-log)
+        [[ "$#" == 2 && "$2" =~ ^[a-z][a-z0-9-]{0,31}$ ]] || fail "Invalid branch."
+        git --git-dir="$state/foundry-revisions.git" --no-pager log --oneline -n 15 "refs/heads/$2";;
     submit) submit "${2:-}" "${3:-}" "${4:-}";;
     worker) worker;;
     run) run_job "${2:-}" "${3:-}" "${4:-}" "${5:-}";;
