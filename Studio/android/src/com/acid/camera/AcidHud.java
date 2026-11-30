@@ -33,6 +33,7 @@ final class AcidHud {
     private int page=-1,slot, browseFrom, revision;
     private boolean drawerOpen, openDraft, exporting;
     private Runnable pendingRender;
+    private FxView auditionView;
     private AcidProject.Edit pendingExport;
     private AcidProject exportProject;
 
@@ -232,11 +233,12 @@ final class AcidHud {
     }
     private void help(){
         new AlertDialog.Builder(camera).setTitle("ACID HUD gestures").setMessage(
-            "Pull down Workspace to find Studio tools. Swipe across the bottom handles to change panels. Swipe up on Gallery to review captures.\n\nTap the viewfinder to focus, pinch to zoom, and double-tap for lens effects. Tap an effect name to preview it in the selected slot.\n\nChoose Export to set what happens when you capture. Project edits and undo history are saved with the photo.")
+            "Pull down Workspace to find Studio tools. Swipe across the bottom handles to change panels. Swipe up on Gallery to review captures.\n\nTap the viewfinder to focus, pinch to zoom, and double-tap for lens effects. Swipe along the effects strip to preview looks. Tap a name to keep it in the selected slot.\n\nChoose Export to set what happens when you capture. Project edits and undo history are saved with the photo.")
             .setPositiveButton("Got it",null).show();
     }
 
     private void showPage(int dest) {
+        clearAudition();
         page=dest;
         if(page>=0&&drawerOpen)showWorkspace(false);
         panel.removeAllViews();
@@ -252,9 +254,15 @@ final class AcidHud {
                 if(feed==null){text(panel,"Select a camera to preview effects.");break;}
                 effectControls(panel,feed.fx.state,slot,next->{slot=next;showPage(0);},updated->{
                     feed.fx.state=updated;feed.fx.resetHistory();feed.save();showPage(0);
+                },candidate->{
+                    auditionView=feed.fx;
+                    FxState preview=feed.fx.state.copy();
+                    camera.fxCatalog.assign(preview.slots[slot],candidate);
+                    preview.bypass=false;
+                    feed.fx.audition(preview);
                 });
                 LinearLayout extra=row();
-                add(extra,chip("Advanced FX",()->camera.fxToolkit(feed,feed.fx)));
+                add(extra,chip("Advanced FX",()->{clearAudition();camera.fxToolkit(feed,feed.fx);}));
                 add(extra,chip(feed.compare==null?"Compare A/B":"Close B",()->{camera.toggleCompare(feed);showPage(0);}));
                 panel.addView(extra);
                 break;
@@ -292,7 +300,7 @@ final class AcidHud {
         p.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(b,p);
     }
     private void effectControls(LinearLayout container,FxState state,int selected,
-            Consumer<Integer> chooseSlot,Consumer<FxState> change) {
+            Consumer<Integer> chooseSlot,Consumer<FxState> change,Consumer<Integer> audition) {
         LinearLayout slots=row();
         for(int index=0;index<state.slots.length;index++){
             final int s=index;
@@ -302,7 +310,10 @@ final class AcidHud {
             add(slots,b);
         }
         container.addView(slots);
-        LinearLayout effects=strip(container);
+        HorizontalScrollView scroller=audition==null?new HorizontalScrollView(camera):new AuditionStrip();
+        scroller.setHorizontalScrollBarEnabled(false);
+        LinearLayout effects=row();
+        scroller.addView(effects);container.addView(scroller);
         for(int id=0;id<FxState.COUNT;id++){
             final int choice=id;
             wideChip(effects,camera.fxCatalog.name(id),state.slots[selected].id==id,()->{
@@ -317,8 +328,54 @@ final class AcidHud {
             });
         }
         HorizontalScrollView scroll=(HorizontalScrollView)effects.getParent();
+        if(audition!=null) {
+            TextView feedback=label("Swipe to preview · tap to keep",12,BLUE);
+            feedback.setPadding(dp(5),dp(3),0,0);
+            container.addView(feedback);
+            ((AuditionStrip)scroll).preview=id->{
+                audition.accept(id);
+                feedback.setText("Preview: "+camera.fxCatalog.name(id)+" · tap to keep");
+            };
+        }
         int selectedId=state.slots[selected].id;
         scroll.post(()->{View item=effects.getChildAt(selectedId);if(item!=null)scroll.scrollTo(item.getLeft(),0);});
+    }
+    private void clearAudition() {
+        if(auditionView!=null){auditionView.audition(null);auditionView=null;}
+    }
+    private final class AuditionStrip extends HorizontalScrollView {
+        Consumer<Integer> preview;
+        boolean swiping,scheduled;
+        int last=-1;
+        final Runnable candidate=()->{
+            scheduled=false;
+            if(!isAttachedToWindow()||page!=0||preview==null||getChildCount()==0)return;
+            LinearLayout effects=(LinearLayout)getChildAt(0);
+            int target=getScrollX()+getWidth()/2;
+            for(int i=0;i<effects.getChildCount();i++){
+                View item=effects.getChildAt(i);
+                if(item.getRight()>target){
+                    if(i!=last){last=i;preview.accept(i);}
+                    return;
+                }
+            }
+        };
+        AuditionStrip(){super(camera);}
+        @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event){
+            boolean intercepted=super.onInterceptTouchEvent(event);
+            if(intercepted&&event.getActionMasked()==android.view.MotionEvent.ACTION_MOVE)swiping=true;
+            return intercepted;
+        }
+        @Override public boolean onTouchEvent(android.view.MotionEvent event){
+            if(event.getActionMasked()==android.view.MotionEvent.ACTION_MOVE)swiping=true;
+            return super.onTouchEvent(event);
+        }
+        @Override protected void onScrollChanged(int x,int y,int before,int previous){
+            super.onScrollChanged(x,y,before,previous);
+            if(x==before||!swiping||scheduled)return;
+            scheduled=true;postDelayed(candidate,65);
+        }
+        @Override protected void onDetachedFromWindow(){removeCallbacks(candidate);super.onDetachedFromWindow();}
     }
     private void torch() {
         MainActivity.Feed feed=camera.active;
@@ -345,6 +402,7 @@ final class AcidHud {
     private void capture() {
         if(format==AcidProject.Format.CARD){scanCard();return;}
         if(camera.active==null){camera.message("Camera unavailable. Gallery and Workspace are open.");return;}
+        if(auditionView!=null)showPage(0);
         camera.active.snap();
     }
     private void scanCard() {
@@ -438,7 +496,7 @@ final class AcidHud {
         AcidProject.Edit edit=project.current();
         editorControls.removeAllViews();
         effectControls(editorControls,edit.fx,editSlot,index->{editSlot=index;parameters=true;updateEditor();},
-            updated->{edit.fx=updated;commit(edit);});
+            updated->{edit.fx=updated;commit(edit);},null);
         linkRow(editorControls,edit.format.label,this::formatEdit,"Text & crop",this::layoutEdit);
         linkRow(editorControls,parameters?"Hide FX sliders":"FX sliders",()->{parameters=!parameters;updateEditor();},
             edit.scale==1?"Output size: standard":"Output size: enhanced",()->{
