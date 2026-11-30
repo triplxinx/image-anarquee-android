@@ -12,5 +12,13 @@ class FxView extends TextureView implements TextureView.SurfaceTextureListener {
  boolean ready(){Session s=session;return s!=null&&s.ready&&!s.closed&&!s.busy.get()&&error==null;}
  void submit(Bitmap bitmap){Session s=session;if(s==null||!s.ready||s.closed||!s.busy.compareAndSet(false,true)){bitmap.recycle();return;}FxState snapshot=state.copy();s.handler.post(()->{long start=System.nanoTime();try{if(!s.closed){int tex=s.engine.render(bitmap,snapshot);s.engine.show(tex,s.width,s.height);outputWidth=bitmap.getWidth();outputHeight=bitmap.getHeight();milliseconds=(System.nanoTime()-start)/1e6f;}}catch(Exception|OutOfMemoryError e){error="GPU effects stopped: "+e.getMessage();}finally{bitmap.recycle();s.busy.set(false);}});}
  void resetHistory(){Session s=session;if(s!=null&&s.ready)s.handler.post(()->s.engine.resetHistory());}
+ static Bitmap processStill(Context context,Bitmap bitmap,FxState state)throws Exception {
+  ShaderEngine engine=new ShaderEngine(context,null);
+  try {
+   int texture=engine.render(bitmap,state);
+   if(state.temporal())texture=engine.render(bitmap,state);
+   return engine.read(texture);
+  } finally {engine.release();}
+ }
  static Bitmap processPhoto(Context c,Bitmap bitmap,FxState state)throws Exception{ShaderEngine engine=null;try{engine=new ShaderEngine(c,null);return engine.read(engine.render(bitmap,state));}finally{if(engine!=null)engine.release();}}
 }

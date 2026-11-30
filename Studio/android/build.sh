@@ -22,7 +22,7 @@ for name in album-sources.js album-curator.js wide-net-feeds.json wide-sources.j
 done
 "$tools/aapt2" compile --dir "$project/android/res" -o "$build/resources.zip"
 package_options=()
-ARCHIVE_APPLICATION_ID="${ARCHIVE_APPLICATION_ID:-studio.ellis.archivedesk.next}"
+ARCHIVE_APPLICATION_ID="${ARCHIVE_APPLICATION_ID:-studio.ellis.archivedesk.acidanarquee}"
 if [[ -n "${ARCHIVE_APPLICATION_ID:-}" ]]; then
   package_options=(--rename-manifest-package "$ARCHIVE_APPLICATION_ID" --custom-package studio.ellis.archivedesk.studio)
 fi

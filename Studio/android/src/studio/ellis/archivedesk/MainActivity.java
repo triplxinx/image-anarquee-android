@@ -84,6 +84,47 @@ public final class MainActivity extends Activity {
     }
 
     private WebView browser;
+    private boolean acidDashboard;
+    private String workspaceRoute;
+
+    private String acidRoute(Intent intent) {
+        String route=intent.getStringExtra("acid-route");
+        return route!=null&&route.matches("wide|studio|launch|leads|albums|systems|workdesk|cards|affiliates|merch")?route:null;
+    }
+
+    private int dp(int value) {
+        return Math.round(value*getResources().getDisplayMetrics().density);
+    }
+
+    private void showDashboard() {
+        if(!acidDashboard) {
+            setContentView(browser);
+            return;
+        }
+        android.widget.LinearLayout layout=new android.widget.LinearLayout(this);
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layout.setBackgroundColor(0xff101823);
+        layout.setOnApplyWindowInsetsListener((view,insets)->{
+            if(Build.VERSION.SDK_INT>=30) {
+                android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+            } else view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+            return insets.consumeSystemWindowInsets();
+        });
+        android.widget.LinearLayout strip=new android.widget.LinearLayout(this);
+        strip.setPadding(dp(8),dp(3),dp(8),dp(3));
+        strip.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        android.widget.Button back=new android.widget.Button(this);
+        back.setText("← Camera");back.setAllCaps(false);back.setOnClickListener(v->finish());
+        strip.addView(back,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
+        com.acid.camera.AcidLiveTile tile=new com.acid.camera.AcidLiveTile(this,
+            com.acid.camera.MainActivity::dashboardFrame,this::finish);
+        strip.addView(tile,new android.widget.LinearLayout.LayoutParams(dp(126),dp(66)));
+        layout.addView(strip,new android.widget.LinearLayout.LayoutParams(-1,dp(72)));
+        layout.addView(browser,new android.widget.LinearLayout.LayoutParams(-1,0,1));
+        setContentView(layout);
+    }
     private ValueCallback<Uri[]> pendingSelection;
     private final AtomicBoolean wideScouting = new AtomicBoolean();
     private final AtomicBoolean scouting = new AtomicBoolean();
@@ -93,6 +134,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        acidDashboard=getIntent().getBooleanExtra("acid-dashboard",false);
+        workspaceRoute=acidRoute(getIntent());
         if (saved != null) {
             pendingCard = saved.getString("pendingCard");
             pendingView = saved.getString("pendingView");
@@ -110,18 +153,31 @@ public final class MainActivity extends Activity {
         browser.setWebViewClient(new DashboardClient());
         browser.setWebChromeClient(new PickFilesClient());
         browser.addJavascriptInterface(new ExportBridge(), "ArchiveNative");
-        if (Build.VERSION.SDK_INT >= 35) {
+        if (!acidDashboard && Build.VERSION.SDK_INT >= 35) {
             browser.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
                 return insets;
             });
         }
-        setContentView(browser);
-        if (saved == null || browser.restoreState(saved) == null) browser.loadUrl(HOME);
+        showDashboard();
+        if (saved == null || browser.restoreState(saved) == null)
+            browser.loadUrl(workspaceRoute==null?HOME:HOME+"#"+workspaceRoute);
     }
 
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);}
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);setIntent(intent);
+        String route=acidRoute(intent);
+        if(route!=null)browser.evaluateJavascript("location.hash="+org.json.JSONObject.quote(route),null);
+    }
+    @Override protected void onDestroy(){
+        if(browser!=null){
+            android.view.ViewParent parent=browser.getParent();
+            if(parent instanceof android.view.ViewGroup)((android.view.ViewGroup)parent).removeView(browser);
+            browser.destroy();browser=null;
+        }
+        super.onDestroy();
+    }
     @Override protected void onResume(){super.onResume();if(browser!=null)browser.evaluateJavascript("window.syncBackgroundScout?.()",null);}
     @Override protected void onSaveInstanceState(Bundle state) {
         browser.saveState(state);
@@ -487,7 +543,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void openAcidCamera() {
             runOnUiThread(()->{
                 if(Build.VERSION.SDK_INT<29){notifyUser("ACID Camera effects require Android 10 or later.");return;}
-                startActivity(new Intent(MainActivity.this,com.acid.camera.MainActivity.class));
+                if(acidDashboard)finish();
+                else startActivity(new Intent(MainActivity.this,com.acid.camera.MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
             });
         }
 
