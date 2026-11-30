@@ -25,6 +25,9 @@ public class HostService extends Service {
  String uri=s.getUri();
  if(uri==null||uri.indexOf(0)>=0||uri.indexOf(92)>=0)return denied();
  String normalized=uri.toLowerCase(Locale.ROOT);
+ if(uri.equals("/_pocket/mobile.css")||uri.equals("/_pocket/mobile.js")){String asset=uri.substring("/_pocket/".length());try(InputStream in=getAssets().open(asset)){Response r=newFixedLengthResponse(Response.Status.OK,asset.endsWith(".css")?"text/css":"application/javascript",new String(readStream(in),java.nio.charset.StandardCharsets.UTF_8));r.addHeader("X-Content-Type-Options","nosniff");return r;}}
+ if(uri.equals("/files")||uri.startsWith("/files/")){if(!getSharedPreferences("host",0).getBoolean("public_large_files",false))return newFixedLengthResponse(Response.Status.FORBIDDEN,"text/plain","Large-file delivery disabled by owner");return LargeFiles.serve(root,uri,s);}
+ 
  if(normalized.equals("/studio")||normalized.startsWith("/studio/")||normalized.equals("/legacy.json")||normalized.startsWith("/license")||normalized.startsWith("/api/"))return denied();
  
  if("/".equals(uri)||"/index.php".equals(uri)){
