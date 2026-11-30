@@ -47,3 +47,5 @@ unset ARCHIVE_KEY_PASSWORD
 ```
 
 Set `ARCHIVE_KEY_ALIAS` if the signing alias differs from `archive`. The Wide Net preview uses application ID `studio.ellis.archivedesk.authoring` and has separate storage from iMAG3 Next. For an in-place upgrade use the installed app’s application ID and signing identity. If you use a different signer, choose a new ID such as `studio.ellis.archivedesk.authoring.local` for a side-by-side install. Export supported records and editable projects before migration, and copy local media separately. Use the existing private host data and signing key when moving a PHP installation so active offer links can survive.
+
+The 777 Website Studio opens a built-in public site on first launch. You can also import a Webspace ZIP. Large files use the dedicated Files library. Import approved files with **Large files → Import public file**, then enable delivery in the same menu. Public HTTPS requires a separately configured tunnel. Keep private originals and licensing drafts in the app's private tools.

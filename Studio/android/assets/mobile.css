@@ -1,1 +1,21 @@
 :root{color-scheme:dark;--ink:#a8f49c;--bg:#111;--panel:#1b201b}*{box-sizing:border-box}html{scroll-padding-bottom:90px}body{background:var(--bg);color:#eee;font:16px/1.65 system-ui,sans-serif;max-width:1200px;margin:auto;padding:clamp(14px,3vw,32px);padding-bottom:calc(90px + env(safe-area-inset-bottom));overflow-wrap:anywhere}a{color:var(--ink)}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:4px}nav{display:flex;flex-wrap:wrap;gap:8px}nav a,button,.action{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 14px;border:1px solid #536653;border-radius:8px;color:var(--ink);background:#202620;text-decoration:none}input{max-width:100%;width:100%;min-height:48px;padding:12px;font:inherit;background:#202620;color:#fff;border:1px solid #778477;border-radius:8px}header img{width:100%;height:auto;max-height:300px;object-fit:contain}h1{font-size:clamp(2rem,8vw,5rem);line-height:1.1}h2{font-size:clamp(1.2rem,4vw,2rem);line-height:1.25}article{background:var(--panel);border:1px solid #354035;border-radius:12px;padding:14px;min-width:0;content-visibility:auto;contain-intrinsic-size:auto 220px}img,video{max-width:100%;height:auto}video{background:#000}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}main{min-width:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px}.hero{border:1px solid #719b64;background:#171d17;padding:clamp(20px,6vw,64px);margin:18px 0}.hero a{font-size:clamp(1.5rem,6vw,3rem);font-weight:900}.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:12px;background:#111;padding:12px;z-index:5}.bottomnav{position:fixed;bottom:0;left:0;right:0;z-index:4;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;padding:4px 4px calc(4px + env(safe-area-inset-bottom));background:#111;border-top:1px solid #536653}.bottomnav a{border:0;background:none;font-size:13px;padding:8px 2px;min-width:0}.bottomnav a[aria-current=page]{background:#273a27;color:#fff}.readable main{max-width:68ch;margin:auto;font-size:1.15rem}.readable article{background:none}.readable #pocket-widgets{display:none!important}[hidden]{display:none!important}@media(min-width:900px){.bottomnav{position:static;max-width:800px;margin:24px auto}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+nav a, button, input, select, textarea { font: inherit; }
+nav a[aria-current=page] { background: #273a27; color: #fff; }
+input:not([type=checkbox]):not([type=radio]), select, textarea { min-height: 48px; }
+input[type=checkbox], input[type=radio] { width: auto; min-height: 0; }
+a, .action, button, summary { touch-action: manipulation; }
+.page-tools { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .75rem; }
+.hero.original-header { position: relative; isolation: isolate; overflow: hidden; display: grid; place-items: center; min-height: clamp(230px, 37vw, 375px); margin-block: 1rem; text-align: center; background: #0d0439 url('/_pocket/header.webp') center/cover; }
+.original-header video { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: cover; }
+.original-header::before { content: ''; position: absolute; z-index: -1; inset: 0; background: #08070f66; }
+.original-header h1 a { color: #ff5454; text-decoration-line: underline line-through; text-shadow: 0 2px 5px #000; }
+.original-header p { color: white; text-shadow: 0 2px 5px #000; }
+.original-header button { margin-top: .5rem; }
+.readable main { padding-inline: .25rem; }
+.readable pre { font-size: 1.1em; }
+.readable .grid { grid-template-columns: 1fr; }
+.collection-filter { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 180px), 1fr)); align-items: end; gap: .5rem; margin-block: 1rem; }
+.collection-filter label { display: block; }
+.media-card :is(video,audio) { display: block; width: 100%; max-width: 100%; margin-block: .5rem; }
+.bottomnav a { font-size: .78rem; }
+@media (max-width: 420px) { .bottomnav a { font-size: .72rem; overflow-wrap: normal; } }

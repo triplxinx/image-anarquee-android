@@ -26,6 +26,25 @@ s = s.replace("    <application ", '    <queries><intent><action android:name="a
 s = s.replace("        <service ", '        <activity android:name="studio.bookloom.MainActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:windowSoftInputMode="adjustResize"/>\n        <service ', 1)
 s = s.replace("        <service ", '        <activity android:name="com.xxxink.bridge.MainActivity" android:exported="false"/>\n        <service ', 1)
 manifest.write_text(s)
+server = root / "android/src/fi/iki/elonen/NanoHTTPD.java"
+s = server.read_text()
+original = """                sendBodyWithCorrectTransferAndEncoding(outputStream, pending);
+                outputStream.flush();
+                safeClose(this.data);
+            } catch (IOException ioe) {
+                NanoHTTPD.LOG.log(Level.SEVERE, "Could not send response to the client", ioe);
+            }"""
+fixed = """                if (this.requestMethod != Method.HEAD) {
+                    sendBodyWithCorrectTransferAndEncoding(outputStream, pending);
+                }
+                outputStream.flush();
+            } catch (IOException ioe) {
+                NanoHTTPD.LOG.log(Level.SEVERE, "Could not send response to the client", ioe);
+            } finally {
+                safeClose(this.data);
+            }"""
+assert original in s
+server.write_text(s.replace(original, fixed, 1))
 main = root / "android/src/studio/ellis/archivedesk/MainActivity.java"
 s = main.read_text()
 needle = "@JavascriptInterface public void openPhoneHost()"
@@ -62,4 +81,6 @@ html.write_text(s)
 PY
 
 cp -R "$studio/web/." "$out/web/"
+cp "$studio/android/assets/"mobile.{css,js} "$out/web/xxxznx/public/_pocket/"
+cp "$studio/web/xxxznx/public/_pocket/"header.{mp4,webp} "$studio/web/xxxznx/public/legacy.json" "$out/android-source/android/assets/"
 cp -R "$out/android-source/dist" "$out/web/xxxznx/public/studio"

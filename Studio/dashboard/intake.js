@@ -317,6 +317,7 @@ window.ArchiveIntake = (() => {
     root.addEventListener('click',event=>{
       const cancel=event.target.closest('[data-photo-wide-cancel]');
       if(cancel)cancel.closest('dialog').close();
+      if(event.target.closest('[data-publish-777]')){window.ArchiveNative?.publish777Media();return;}
       const tag=event.target.closest('[data-photo-wide]');
       if(tag)void wideEdit(tag.dataset.photoWide);
       const compose=event.target.closest('[data-photo-studio]');
@@ -367,6 +368,7 @@ window.ArchiveIntake = (() => {
       <p class="small">Keeping originals uses more storage. Keep a separate copy of important files. Different crops and edits are preserved.</p>
       <div class="row"><button class="primary" type="button" data-photo-run>Import next batch</button><button class="quiet" type="button" data-photo-clear>Clear pending selection</button></div>
       <p class="small photo-status" role="status" data-photo-progress></p>
+      ${typeof window.ArchiveNative?.publish777Media === 'function' ? '<button class="quiet" type="button" data-publish-777>Publish media to XXX!NK</button>' : ''}
       <ul class="intake-queue" data-photo-queue></ul>
       <dialog class="intake-editor" data-photo-dialog aria-label="Crop and upscale">
         <h2>Crop and upscale</h2><div class="intake-stage"><img alt="Crop preview"><div data-crop-outline></div></div>

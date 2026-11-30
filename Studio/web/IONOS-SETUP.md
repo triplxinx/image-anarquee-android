@@ -28,3 +28,9 @@ IONOS references
 - [Create a subdomain](https://www.ionos.com/help/domains/using-subdomains-with-your-website/creating-a-subdomain/)
 - [Connect it to a webspace directory](https://www.ionos.com/help/domains/connecting-a-domain-to-your-webspace/connecting-a-domain-to-a-webspace-directory/)
 - [Manage SSL certificates](https://www.ionos.com/help/ssl-certificates/setting-up-user-managed-ssl-certificates/managing-ssl-certificates-in-your-ionos-account/)
+
+## Publish large downloads and streaming files
+
+Set `XXXINK_LARGE_FILES_DIR` to the absolute path of a dedicated file directory. It must be outside both the document root and the private application-data directory. Add only files approved for public release. The Files navigation link appears when the directory is configured and readable. Keep originals, private materials, and licensing proofs elsewhere.
+
+Use browser-compatible MP4 (H.264/AAC) or WebM for inline video. ZIPs, ISOs, and other archive formats download directly. File delivery supports byte ranges for seeking and resuming downloads. For large files on shared hosting, favor a dedicated media origin if your PHP process, upload, bandwidth, or connection limits interrupt delivery. Publishing this directory does not require changing the archive upload limit.

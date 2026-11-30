@@ -399,6 +399,10 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void open777Studio() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)));
         }
+        @JavascriptInterface public void publish777Media() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)
+                .putExtra(com.xxxink.bridge.HostActivity.PICK_FOR_PUBLICATION, true)));
+        }
         @JavascriptInterface public boolean publish777Proof(String album, String title, String jpeg) {
             try {
                 String path=getSharedPreferences("host", MODE_PRIVATE).getString("root","");
