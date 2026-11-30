@@ -405,26 +405,61 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)
                 .putExtra(com.xxxink.bridge.HostActivity.PICK_FOR_PUBLICATION, true)));
         }
-        @JavascriptInterface public boolean publish777Proof(String album, String title, String jpeg) {
+        @JavascriptInterface public boolean publish777Proof(String album,String title,String jpeg){
+            try{return new org.json.JSONObject(publish777ProofReceipt(album,title,jpeg)).optBoolean("written");}catch(Exception e){return false;}
+        }
+        @JavascriptInterface public String publish777ProofReceipt(String album,String title,String jpeg){
+            org.json.JSONObject receipt=new org.json.JSONObject();
             try {
-                String path=getSharedPreferences("host", MODE_PRIVATE).getString("root","");
-                if(path.isEmpty()||jpeg==null||jpeg.length()>16000000)return false;
+                receipt.put("written",false).put("localVerified",false).put("publicVerified",false);
+                String path=getSharedPreferences("host",MODE_PRIVATE).getString("root","");
+                if(path.isEmpty())throw new IOException("GALLERY_ROOT: Import a website into experimental Studio first.");
                 java.io.File root=new java.io.File(path).getCanonicalFile();
-                if(!root.isDirectory()||!root.getPath().startsWith(getFilesDir().getCanonicalPath()+java.io.File.separator))return false;
+                if(!root.isDirectory()||!root.getPath().startsWith(getFilesDir().getCanonicalPath()+java.io.File.separator))throw new IOException("GALLERY_ROOT: Invalid website directory");
                 if(album==null)album="General";
                 album=album.replaceAll("[^a-zA-Z0-9 _-]","_").trim();
                 if(album.isEmpty()||java.util.Arrays.asList("private","drafts","credentials","secrets","config","revisions","studio").contains(album.toLowerCase(java.util.Locale.ROOT)))album="General";
                 if(album.length()>80)album=album.substring(0,80);
                 String prefix="data:image/jpeg;base64,";
-                if(!jpeg.startsWith(prefix))return false;
+                if(jpeg==null||jpeg.length()>16000000||!jpeg.startsWith(prefix))throw new IOException("GALLERY_FORMAT: Expected bounded JPEG proof");
                 byte[] bytes=android.util.Base64.decode(jpeg.substring(prefix.length()),android.util.Base64.DEFAULT);
-                if(bytes.length<4||bytes.length>10000000||(bytes[0]&255)!=255||(bytes[1]&255)!=216)return false;
-                java.io.File dir=new java.io.File(root,"galleries/"+album);if(!dir.exists()&&!dir.mkdirs())return false;
-                String hash=android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(bytes),android.util.Base64.URL_SAFE|android.util.Base64.NO_WRAP|android.util.Base64.NO_PADDING);
-                java.io.File target=new java.io.File(dir,hash+".jpg");if(target.isFile())return true;
-                java.io.File temp=java.io.File.createTempFile(".proof-",".tmp",dir);
-                try{try(java.io.FileOutputStream out=new java.io.FileOutputStream(temp)){out.write(bytes);}return temp.renameTo(target)||target.isFile();}finally{temp.delete();}
-            } catch(Exception e){return false;}
+                if(bytes.length<4||bytes.length>10000000||(bytes[0]&255)!=255||(bytes[1]&255)!=216)throw new IOException("GALLERY_FORMAT: Invalid JPEG");
+                android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();bounds.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,bounds);
+                if(bounds.outWidth<=0||bounds.outHeight<=0||((long)bounds.outWidth*bounds.outHeight)>4000000L)throw new IOException("GALLERY_FORMAT: Invalid proof dimensions");
+                java.io.File dir=new java.io.File(root,"galleries/"+album).getCanonicalFile();
+                if(!dir.getPath().startsWith(new java.io.File(root,"galleries").getAbsolutePath()+java.io.File.separator))throw new IOException("GALLERY_PATH: Unsafe gallery");
+                if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("GALLERY_STORAGE: Cannot create gallery");
+                byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+                String hash=android.util.Base64.encodeToString(digest,android.util.Base64.URL_SAFE|android.util.Base64.NO_WRAP|android.util.Base64.NO_PADDING);
+                java.io.File target=new java.io.File(dir,hash+".jpg");
+                if(!target.getCanonicalFile().equals(target))throw new IOException("GALLERY_PATH: Unsafe target");
+                if(!target.isFile()){
+                    java.io.File temp=java.io.File.createTempFile(".proof-",".tmp",dir);
+                    try{try(java.io.FileOutputStream out=new java.io.FileOutputStream(temp)){out.write(bytes);out.getFD().sync();}if(!temp.renameTo(target)&&!target.isFile())throw new IOException("GALLERY_STORAGE: Cannot finalize proof");}finally{temp.delete();}
+                }
+                if(target.length()!=bytes.length||!java.security.MessageDigest.isEqual(digest,java.security.MessageDigest.getInstance("SHA-256").digest(java.nio.file.Files.readAllBytes(target.toPath()))))throw new IOException("GALLERY_CHECKSUM: Stored file differs");
+                String route="/galleries/"+Uri.encode(album)+"/"+hash+".jpg";
+                receipt.put("written",true).put("path",route).put("hash",hash).put("bytes",bytes.length).put("album",album);
+                receipt.put("localVerified",verifyGalleryRoute("http://127.0.0.1:8087"+route,hash));
+                receipt.put("status",receipt.optBoolean("localVerified")?"LOCAL_HTTP_VERIFIED":"LOCAL_WRITTEN_HOST_UNVERIFIED");
+            }catch(Exception e){try{receipt.put("status","ERROR").put("error",String.valueOf(e.getMessage()));}catch(Exception ignored){}}
+            return receipt.toString();
+        }
+        private boolean verifyGalleryRoute(String address,String expected){
+            java.net.HttpURLConnection c=null;
+            try{
+                c=(java.net.HttpURLConnection)new java.net.URL(address).openConnection();c.setConnectTimeout(3500);c.setReadTimeout(3500);c.setInstanceFollowRedirects(false);
+                if(c.getResponseCode()!=200||!String.valueOf(c.getContentType()).startsWith("image/"))return false;
+                java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");long n=0;byte[] b=new byte[16384];
+                try(java.io.InputStream in=c.getInputStream()){for(int len;(len=in.read(b))!=-1;){n+=len;if(n>10000000)return false;md.update(b,0,len);}}
+                return expected.equals(android.util.Base64.encodeToString(md.digest(),android.util.Base64.URL_SAFE|android.util.Base64.NO_WRAP|android.util.Base64.NO_PADDING));
+            }catch(Exception e){return false;}finally{if(c!=null)c.disconnect();}
+        }
+        @JavascriptInterface public String verify777GalleryReceipt(String route,String hash){
+            try{
+                if(route==null||hash==null||!hash.matches("[A-Za-z0-9_-]{43}")||!route.matches("/galleries/[A-Za-z0-9_% -]{1,240}/"+hash+"\\.jpg")||route.contains(".."))return "{\"error\":\"Invalid receipt\"}";
+                return new org.json.JSONObject().put("localVerified",verifyGalleryRoute("http://127.0.0.1:8087"+route,hash)).put("publicVerified",verifyGalleryRoute("https://777.xxxink.xyz"+route,hash)).toString();
+            }catch(Exception e){return "{\"error\":\"Verification failed\"}";}
         }
 
         @JavascriptInterface public void openPhoneHost() {
