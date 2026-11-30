@@ -396,6 +396,9 @@ public final class MainActivity extends Activity {
     }
 
     private final class ExportBridge {
+        @JavascriptInterface public void openWebsiteStudio() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, WebspaceActivity.class)));
+        }
         @JavascriptInterface public void open777Studio() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)));
         }

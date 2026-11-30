@@ -26,7 +26,12 @@ ARCHIVE_APPLICATION_ID="${ARCHIVE_APPLICATION_ID:-studio.ellis.archivedesk.next}
 if [[ -n "${ARCHIVE_APPLICATION_ID:-}" ]]; then
   package_options=(--rename-manifest-package "$ARCHIVE_APPLICATION_ID" --custom-package studio.ellis.archivedesk.studio)
 fi
-"$tools/aapt2" link "${package_options[@]}" -o "$build/base.apk" -I "$platform" --manifest "$project/android/AndroidManifest.xml" -A "$build/assets" --java "$build" "$build/resources.zip"
+if [[ ! "$ARCHIVE_APPLICATION_ID" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]]; then
+  printf 'Invalid application ID\n' >&2
+  exit 2
+fi
+sed "s/STUDIO_PACKAGE/$ARCHIVE_APPLICATION_ID/g" "$project/android/AndroidManifest.xml" > "$build/AndroidManifest.xml"
+"$tools/aapt2" link "${package_options[@]}" -o "$build/base.apk" -I "$platform" --manifest "$build/AndroidManifest.xml" -A "$build/assets" --java "$build" "$build/resources.zip"
 mapfile -t sources < <(find "$project/android/src" "$build/studio" -type f -name '*.java' | sort)
 if command -v javac >/dev/null; then
   javac --release 8 -classpath "$platform" -d "$build/classes" "${sources[@]}"

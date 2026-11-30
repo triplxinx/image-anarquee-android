@@ -22,9 +22,7 @@ import pathlib, sys
 root = pathlib.Path(sys.argv[1])
 manifest = root / "android/AndroidManifest.xml"
 s = manifest.read_text()
-s = s.replace("    <application ", '    <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>\n    <application ', 1)
 s = s.replace("        <service ", '        <activity android:name="studio.bookloom.MainActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:windowSoftInputMode="adjustResize"/>\n        <service ', 1)
-s = s.replace("        <service ", '        <activity android:name="com.xxxink.bridge.MainActivity" android:exported="false"/>\n        <service ', 1)
 manifest.write_text(s)
 server = root / "android/src/fi/iki/elonen/NanoHTTPD.java"
 s = server.read_text()
@@ -59,24 +57,13 @@ s = s.replace(needle, """@JavascriptInterface public void openBookloom() {
             });
         }
         """ + needle, 1)
-s = s.replace(needle, """@JavascriptInterface public void openArchiveBridge() {
-            runOnUiThread(() -> {
-                if (android.os.Build.VERSION.SDK_INT < 26) {
-                    android.widget.Toast.makeText(MainActivity.this, "Archive Bridge requires Android 8 or newer", android.widget.Toast.LENGTH_LONG).show();
-                    return;
-                }
-                startActivity(new android.content.Intent(MainActivity.this, com.xxxink.bridge.MainActivity.class));
-            });
-        }
-        """ + needle, 1)
 main.write_text(s)
 html = root / "dist/index.html"
 s = html.read_text()
 needle = '<button class="quiet" id="export">'
 assert needle in s
 s = s.replace(needle, '<button class="quiet" type="button" onclick="if(window.ArchiveNative){ArchiveNative.openBookloom()}else{alert(\'Bookloom is available in the Android app\')}">Bookloom</button>' + needle, 1)
-s = s.replace(needle, """<button class="quiet" type="button" onclick="if(window.ArchiveNative){ArchiveNative.openArchiveBridge()}else{alert('Archive Bridge is available in the Android app')}">Archive Bridge</button>""" + needle, 1)
-s = s.replace(needle, """<button class="quiet" type="button" onclick="if(window.ArchiveNative){ArchiveNative.open777Studio()}else{alert('777 Studio is available in the Android app')}">777 Website Studio</button>""" + needle, 1)
+s = s.replace(needle, """<button class="quiet" type="button" id="open-website-studio" hidden>XXX!NK website &amp; hosting</button>""" + needle, 1)
 html.write_text(s)
 PY
 
