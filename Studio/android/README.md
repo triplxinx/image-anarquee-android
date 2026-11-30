@@ -4,7 +4,7 @@ A native Android activity hosts the bundled dashboard in an isolated, offline We
 
 ## Use the app
 
-- The first launch opens the skippable **Field guide**. Choose a workflow, check off practice steps, and use **Return to lesson** after opening a workspace. Use **Export workflow Markdown** to keep a copy of a lesson, its checklist and your notes.
+- First launch opens **Set up your workspace**. Save real settings or open the relevant Android configuration tools. Use **Return to setup** to resume after leaving for a settings screen. **Workflow reference** contains the optional lessons, checklists, and Markdown export.
 - After 3 minutes and 33 seconds of inactivity with the app visible, a pixel monster offers a tip. Tap to reveal an original revolutionary line, then tap again to return and refresh remote and Seattle-area creative leads. **Systems → Idle monster** lets you preview or turn off the feature.
 - The refresh reads seven public employer boards through Ashby, Lever and Greenhouse. It sends no portfolio or account data and keeps saved leads if a request fails. Tips and quotes are available offline. Fresh listings require internet access.
 - **Workdesk** adds verified lead intake, a workload filtered by deliverable, and an editor for pitches, previews and reviewed exports. Use **Refresh leads** or swipe down on the refresh strip. This checks the public visual-work boards. Photography standing intakes are listed separately in the workload.

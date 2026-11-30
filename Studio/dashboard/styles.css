@@ -241,3 +241,18 @@ body{background-image:radial-gradient(#454a40 .75px,transparent .95px);backgroun
   .welcome-nav{gap:5px;padding:8px}
   .welcome-nav button{padding-inline:7px;font-size:12px}
 }
+
+#setup-tasks{display:grid;gap:8px;margin-top:18px}
+#setup-tasks details{border:1px solid var(--line);padding:12px}
+#setup-tasks summary{padding:3px 0;cursor:pointer;font-weight:700}
+#setup-tasks summary small{display:block;margin:4px 0 0 17px;color:var(--accent);font-weight:400}
+#setup-tasks details>p,#setup-tasks ol{margin:10px 0;line-height:1.5}
+#setup-tasks ol{padding-inline-start:22px}
+#setup-tasks li{margin-bottom:6px}
+.setup-form{display:grid;gap:10px;margin-bottom:10px}
+.setup-form label{display:grid;gap:4px;font-size:13px}
+.setup-form button{justify-self:start}
+.setup-form input{width:100%}
+.setup-actions{display:flex;flex-wrap:wrap;gap:6px}
+.setup-feedback:not([hidden]){color:var(--accent)}
+#setup-nav{justify-content:space-between}

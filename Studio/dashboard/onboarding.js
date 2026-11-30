@@ -21,7 +21,8 @@
     checks:object(saved.checks),
     notes:object(saved.notes),
     examples:saved.examples===true,
-    practicing:byId.has(saved.practicing)?saved.practicing:null
+    practicing:byId.has(saved.practicing)?saved.practicing:null,
+    setupReturn:typeof saved.setupReturn==='string'?saved.setupReturn:null
   };
   const track=()=>tracks.find(item=>item.id===state.track);
   const lesson=()=>byId.get(state.current);
@@ -40,8 +41,38 @@
     catch{message('This device could not save guide progress. Export Markdown to keep your notes.');}
   }
   function updateResume(){
-    resume.textContent=state.practicing?'Return to lesson':'Resume guide';
-    resume.setAttribute('aria-label',resume.textContent+' · '+(byId.get(state.practicing)||lesson()).title);
+    resume.textContent=state.setupReturn?'Return to setup':state.practicing?'Return to lesson':'Setup & guide';
+    resume.setAttribute('aria-label',state.practicing&&!state.setupReturn
+      ?resume.textContent+' · '+byId.get(state.practicing).title:resume.textContent);
+  }
+  function showPane(setup){
+    get('setup-panel').hidden=!setup;
+    get('setup-nav').hidden=!setup;
+    get('welcome-reference').hidden=setup;
+    get('welcome-reference-nav').hidden=setup;
+    dialog.setAttribute('aria-labelledby',setup?'setup-title':'welcome-title');
+    if(!dialog.open)dialog.showModal();
+    dialog.scrollTop=0;
+  }
+  function leaveSetup(id){
+    state.setupReturn=id;
+    persist();
+    updateResume();
+    dialog.close();
+  }
+  function openSetup(id=state.setupReturn){
+    state.seen=true;
+    state.setupReturn=null;
+    persist();
+    window.FoundrySetup.render(leaveSetup,open,id);
+    showPane(true);
+    updateResume();
+    if(id){
+      const row=[...get('setup-tasks').querySelectorAll('details')].find(item=>item.dataset.setupId===id);
+      row?.scrollIntoView({block:'nearest'});
+      if(row){row.querySelector('summary').focus({preventScroll:true});return;}
+    }
+    get('setup-title').focus({preventScroll:true});
   }
   function paint(){
     const item=lesson(), active=track(), index=active.lessons.indexOf(item.id);
@@ -102,8 +133,7 @@
     state.seen=true;
     state.practicing=null;
     select(id);
-    if(!dialog.open)dialog.showModal();
-    dialog.scrollTop=0;
+    showPane(false);
     heading.focus({preventScroll:true});
   }
 
@@ -159,9 +189,13 @@
     }catch(error){message(error.message||'Could not export Markdown.');}
   };
 
-  get('show-welcome').onclick=()=>open();
-  resume.onclick=()=>open();
-  get('welcome-skip').onclick=()=>dialog.close();
+  get('show-welcome').onclick=()=>openSetup();
+  resume.onclick=()=>state.setupReturn||!state.practicing?openSetup():open();
+  get('setup-close').onclick=()=>dialog.close();
+  get('setup-reference').onclick=()=>open();
+  get('welcome-skip').onclick=()=>openSetup();
   window.openFoundryLesson=open;
-  if(state.seen)updateResume();else open();
+  window.openFoundrySetup=openSetup;
+  window.refreshFoundrySetup=window.FoundrySetup.refresh;
+  if(state.seen)updateResume();else openSetup();
 })();

@@ -23,7 +23,7 @@ def main():
     with ZipFile(sys.argv[1]) as apk:
         html = DashboardScripts()
         html.feed(apk.read("assets/desk/index.html").decode())
-        assert {"/foundry-lessons.js", "/onboarding.js", "/app.js"}.issubset(html.scripts)
+        assert {"/foundry-lessons.js", "/onboarding.js", "/setup.js", "/app.js"}.issubset(html.scripts)
         packaged = {name.removeprefix("assets/desk") for name in apk.namelist()}
         missing = html.scripts - packaged
         assert not missing, f"Missing APK dashboard scripts: {sorted(missing)}"

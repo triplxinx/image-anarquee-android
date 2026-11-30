@@ -7,6 +7,7 @@ import java.util.*;
 import fi.iki.elonen.NanoHTTPD;
 public class HostService extends Service {
  static volatile boolean running=false;
+ public static boolean isRunning(){return running;}
  NanoHTTPD server;
  public IBinder onBind(Intent i){return null;}
  public int onStartCommand(Intent i,int f,int id){

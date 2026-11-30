@@ -9,6 +9,8 @@ import java.io.*;
 import java.util.zip.*;
 
 public class HostActivity extends Activity {
+ public static final String SETUP_ONLY = "com.xxxink.bridge.SETUP_ONLY";
+ boolean setupOnly(){return getIntent().getBooleanExtra(SETUP_ONLY,false);}
  public static final String PICK_FOR_PUBLICATION = "com.xxxink.bridge.PICK_FOR_PUBLICATION";
  TextView status; android.webkit.WebView preview; String uploadFolder="galleries"; boolean busy=false;
  public void onCreate(Bundle b){super.onCreate(b);if(b!=null)uploadFolder=b.getString("upload_folder"); LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,24,24,24);SafeWindow.setContent(this, l);
@@ -16,13 +18,14 @@ public class HostActivity extends Activity {
  preview=new android.webkit.WebView(this);preview.setWebViewClient(new android.webkit.WebViewClient(){public boolean shouldOverrideUrlLoading(android.webkit.WebView v,android.webkit.WebResourceRequest q){android.net.Uri u=q.getUrl();return !"http".equals(u.getScheme())||!"127.0.0.1".equals(u.getHost())||u.getPort()!=8087;}});preview.getSettings().setJavaScriptEnabled(true);preview.getSettings().setDomStorageEnabled(true);preview.getSettings().setAllowFileAccess(false);preview.getSettings().setAllowContentAccess(false);l.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
  LinearLayout bar=new LinearLayout(this);android.widget.HorizontalScrollView nav=new android.widget.HorizontalScrollView(this);nav.addView(bar);l.addView(nav);button(bar,"Website",()->refresh());button(bar,"Visual edit",()->VisualEditor.open(this));button(bar,"Digital Foundry",()->startActivity(new Intent(this,FoundryActivity.class)));button(bar,"Files",()->files(root()));button(bar,"Galleries",()->chooseGallery());button(bar,"Large files",()->largeFiles());button(bar,"Widgets",()->WidgetRegistry.show(this));button(bar,"Link folder",()->PublishQueue.choose(this));button(bar,"Queue folder",()->PublishQueue.stage(this));button(bar,"Publish queue",()->PublishQueue.publish(this));button(bar,"Print",()->printPage());button(bar,"Mini preview",()->miniPreview());
  LinearLayout tools=new LinearLayout(this);android.widget.HorizontalScrollView controls=new android.widget.HorizontalScrollView(this);controls.addView(tools);l.addView(controls);
- button(tools,"Import Webspace ZIP",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});
+ button(tools,"Import Webspace ZIP",()->{if(setupOnly()&&HostService.running){status.setText("Stop local hosting before replacing its website files.");return;}Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});
  button(tools,"Start",()->startHost());button(tools,"777 Hosting",()->hostingPanel());button(tools,"Terminal",()->startActivity(new Intent(this,TerminalActivity.class)));
  button(tools,"Stop",()->{stopService(new Intent(this,HostService.class));status.setText("Hosting stopped");});
  
- button(tools,"?",()->new AlertDialog.Builder(this).setMessage("Only imported public website files are served. PHP is not executed. Keep the phone online. A separate authenticated tunnel must connect your domain to port 8080.").setPositiveButton("OK",null).show());
+ button(tools,"?",()->new AlertDialog.Builder(this).setMessage("Only imported public website files are served. PHP is not executed. Keep the phone online. A separate authenticated tunnel must connect your domain to 127.0.0.1:8087.").setPositiveButton("OK",null).show());
  if(root()==null)initializeDefaultSite();
- if(getIntent().getBooleanExtra("widget_toggle",false)){getIntent().removeExtra("widget_toggle");toggleHosting();}else if(root()!=null)startHost();
+ if(getIntent().getBooleanExtra("widget_toggle",false)){getIntent().removeExtra("widget_toggle");toggleHosting();}else if(root()!=null&&!setupOnly())startHost();
+ else if(root()!=null){if(HostService.running)refresh();else status.setText("Local website files ready. Use Start to preview them.");}
  if(b==null){
   handleShare(getIntent());
   if(getIntent().getBooleanExtra(PICK_FOR_PUBLICATION,false)){
@@ -31,7 +34,7 @@ public class HostActivity extends Activity {
    pickMedia();
   }
  }
- if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},2);
+ if(!setupOnly()&&Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},2);
  }
  @Override protected void onSaveInstanceState(Bundle out){
   out.putString("upload_folder",uploadFolder);
@@ -60,7 +63,7 @@ public class HostActivity extends Activity {
  }
  File root(){String p=getSharedPreferences("host",0).getString("root","");return p.isEmpty()?null:new File(p);}
  void refresh(){preview.loadUrl("http://127.0.0.1:8087/");}
- void startHost(){if(root()==null){status.setText("Import your public Webspace ZIP first.");return;}startForegroundService(new Intent(this,HostService.class));status.setText("Local hosting requested • public tunnel not connected");preview.postDelayed(()->refresh(),900);}
+ void startHost(){if(setupOnly()&&busy){status.setText("Wait for the website import to finish.");return;}if(root()==null){status.setText("Import your public Webspace ZIP first.");return;}startForegroundService(new Intent(this,HostService.class));status.setText("Local hosting requested • public tunnel not connected");preview.postDelayed(()->refresh(),900);}
  void chooseGallery(){String[] dirs={"galleries","images","videos","documents","writings","audio"};new AlertDialog.Builder(this).setTitle("Publish files directly to…").setItems(dirs,(d,i)->{uploadFolder=dirs[i];pickMedia();}).show();}
  void pickMedia(){if(root()==null){status.setText("Import website first");return;}Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,3);}
  void files(File folder){if(folder==null){status.setText("Import website first");return;}File[] children=folder.listFiles();if(children==null)children=new File[0];java.util.Arrays.sort(children,(a,b)->a.getName().compareToIgnoreCase(b.getName()));final File[] items=children;String[] names=new String[items.length];for(int i=0;i<items.length;i++)names[i]=(items[i].isDirectory()?"📁 ":"")+items[i].getName();new AlertDialog.Builder(this).setTitle(folder.getName()).setItems(names,(d,i)->{if(items[i].isDirectory())files(items[i]);else new AlertDialog.Builder(this).setTitle(items[i].getName()).setItems(new String[]{"Open / edit","Share published asset"},(x,y)->{if(y==0)edit(items[i]);else sharePublished(items[i]);}).show();}).setNeutralButton("Upload here",(d,w)->{try{uploadFolder=folder.getCanonicalPath().substring(root().getCanonicalPath().length()).replaceFirst("^/+","");pickMedia();}catch(Exception ignored){}}).setNegativeButton("Close",null).show();}
@@ -75,5 +78,5 @@ public class HostActivity extends Activity {
   .setMessage("Images, PDFs, videos, audio, and text will be filed by type. Original files become public while hosting is online. Confirm your publication rights.")
   .setNegativeButton("Cancel",null).setPositiveButton("Publish",(dialog,button)->upload(data)).show();
  return;
- }if(req!=1||res!=RESULT_OK||data==null||busy)return;busy=true;status.setText("Importing...");new Thread(()->{File stage=new File(getFilesDir(),"site-stage-"+System.nanoTime());stage.mkdirs();try(ZipInputStream z=new ZipInputStream(getContentResolver().openInputStream(data.getData()))){ZipEntry e;long total=0;int count=0;byte[] buf=new byte[65536];while((e=z.getNextEntry())!=null){if(++count>50000)throw new IOException("Too many files");File f=new File(stage,e.getName());if(!f.getCanonicalPath().startsWith(stage.getCanonicalPath()+File.separator))throw new IOException("Unsafe ZIP path");if(e.isDirectory()){f.mkdirs();continue;}f.getParentFile().mkdirs();try(FileOutputStream o=new FileOutputStream(f)){int n;while((n=z.read(buf))!=-1){total+=n;if(total>2147483648L)throw new IOException("ZIP exceeds 2 GiB");o.write(buf,0,n);}}}File root=new File(stage,"xxxznx/public");if(!root.isDirectory())root=new File(stage,"public");if(!root.isDirectory()){if(new File(stage,"index.html").isFile()||new File(stage,"studio/index.html").isFile())root=stage;else throw new IOException("No public website root found");}getSharedPreferences("host",0).edit().putString("root",root.getCanonicalPath()).commit();runOnUiThread(()->{busy=false;stopService(new Intent(this,HostService.class));preview.postDelayed(()->startHost(),500);});}catch(Exception ex){runOnUiThread(()->{busy=false;status.setText("Import failed: "+ex.getMessage());});}}).start();}
+ }if(req!=1||res!=RESULT_OK||data==null||busy)return;busy=true;status.setText("Importing...");new Thread(()->{File stage=new File(getFilesDir(),"site-stage-"+System.nanoTime());stage.mkdirs();try(ZipInputStream z=new ZipInputStream(getContentResolver().openInputStream(data.getData()))){ZipEntry e;long total=0;int count=0;byte[] buf=new byte[65536];while((e=z.getNextEntry())!=null){if(++count>50000)throw new IOException("Too many files");File f=new File(stage,e.getName());if(!f.getCanonicalPath().startsWith(stage.getCanonicalPath()+File.separator))throw new IOException("Unsafe ZIP path");if(e.isDirectory()){f.mkdirs();continue;}f.getParentFile().mkdirs();try(FileOutputStream o=new FileOutputStream(f)){int n;while((n=z.read(buf))!=-1){total+=n;if(total>2147483648L)throw new IOException("ZIP exceeds 2 GiB");o.write(buf,0,n);}}}File root=new File(stage,"xxxznx/public");if(!root.isDirectory())root=new File(stage,"public");if(!root.isDirectory()){if(new File(stage,"index.html").isFile()||new File(stage,"studio/index.html").isFile())root=stage;else throw new IOException("No public website root found");}getSharedPreferences("host",0).edit().putString("root",root.getCanonicalPath()).commit();runOnUiThread(()->{busy=false;if(setupOnly()){status.setText("Website imported. Use Start to preview it locally.");}else{stopService(new Intent(this,HostService.class));preview.postDelayed(()->startHost(),500);}});}catch(Exception ex){runOnUiThread(()->{busy=false;status.setText("Import failed: "+ex.getMessage());});}}).start();}
 }

@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
         assets.put("/help.js","text/javascript");
         assets.put("/foundry-lessons.js","text/javascript");
         assets.put("/onboarding.js","text/javascript");
+        assets.put("/setup.js","text/javascript");
         assets.put("/curation-genome.js","text/javascript");
         assets.put("/deliverable-genome.js","text/javascript");
         assets.put("/curation-manufacture.js","text/javascript");
@@ -119,7 +120,13 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);}
-    @Override protected void onResume(){super.onResume();if(browser!=null)browser.evaluateJavascript("window.syncBackgroundScout?.()",null);}
+    @Override protected void onResume(){super.onResume();if(browser!=null)browser.evaluateJavascript("window.syncBackgroundScout?.();window.refreshFoundrySetup?.()",null);}
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == 91 && browser != null) {
+            browser.evaluateJavascript("window.refreshFoundrySetup?.()", null);
+        }
+    }
     @Override protected void onSaveInstanceState(Bundle state) {
         browser.saveState(state);
         state.putString("pendingCard",pendingCard);
@@ -395,6 +402,54 @@ public final class MainActivity extends Activity {
     private final class ExportBridge {
         @JavascriptInterface public void openSuperpowers() { runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.SuperpowerActivity.class))); }
 
+        @JavascriptInterface public void open777Setup() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)
+                .putExtra(com.xxxink.bridge.HostActivity.SETUP_ONLY, true)));
+        }
+
+        @JavascriptInterface public void openFoundrySharedSetup() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.FoundryShared.class)));
+        }
+
+        @JavascriptInterface public void openScoutNotificationSettings() {
+            runOnUiThread(() -> startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        }
+
+        @JavascriptInterface public String foundrySetupStatus() {
+            try {
+                String website = getSharedPreferences("host", MODE_PRIVATE).getString("root", "");
+                String folder = getSharedPreferences("foundry-shared", MODE_PRIVATE).getString("tree", "");
+                boolean folderGranted = false;
+                for (android.content.UriPermission permission : getContentResolver().getPersistedUriPermissions()) {
+                    if (permission.isReadPermission() && permission.isWritePermission()
+                            && permission.getUri().toString().equals(folder)) {
+                        folderGranted = true;
+                        break;
+                    }
+                }
+                android.app.NotificationManager notifications =
+                    (android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+                android.app.NotificationChannel scoutChannel = notifications.getNotificationChannel("scout");
+                boolean scoutNotifications = notifications.areNotificationsEnabled()
+                    && (scoutChannel == null || scoutChannel.getImportance() != android.app.NotificationManager.IMPORTANCE_NONE);
+                boolean termuxInstalled = getPackageManager().getLaunchIntentForPackage("com.termux") != null;
+                return new org.json.JSONObject()
+                    .put("siteReady", !website.isEmpty() && new java.io.File(website).isDirectory())
+                    .put("localServerRunning", com.xxxink.bridge.HostService.isRunning())
+                    .put("usePhoneForOffers", canStageStudioProof())
+                    .put("termuxInstalled", termuxInstalled)
+                    .put("termuxPermission", termuxInstalled && checkSelfPermission("com.termux.permission.RUN_COMMAND")
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    .put("folderLinked", folderGranted)
+                    .put("scoutEnabled", backgroundScoutEnabled())
+                    .put("scoutNotifications", scoutNotifications)
+                    .toString();
+            } catch (Exception ignored) {
+                return "{}";
+            }
+        }
+
         @JavascriptInterface public void open777Studio() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)));
         }
@@ -627,7 +682,7 @@ public final class MainActivity extends Activity {
             if(expected.equals(prefs.getString("choice",""))) prefs.edit().remove("choice").apply();
         }
         @JavascriptInterface public boolean backgroundScoutEnabled(){return BackgroundScout.prefs(MainActivity.this).getBoolean("enabled",false);}
-        @JavascriptInterface public void configureBackgroundScout(boolean enabled){runOnUiThread(()->{if(enabled && Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},91);BackgroundScout.configure(MainActivity.this,enabled);});}
+        @JavascriptInterface public void configureBackgroundScout(boolean enabled){runOnUiThread(()->{if(enabled && Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},91);BackgroundScout.configure(MainActivity.this,enabled);if(browser!=null)browser.evaluateJavascript("window.refreshFoundrySetup?.()",null);});}
         @JavascriptInterface public String backgroundScoutResult(){return BackgroundScout.prefs(MainActivity.this).getString("result", "");}
         @JavascriptInterface public String takeScoutTarget(){Intent i=getIntent();if(i==null||!i.hasExtra("scoutSource"))return "null";String source=i.getStringExtra("scoutSource");i.removeExtra("scoutSource");return org.json.JSONObject.quote(source==null?"":source);}
         @JavascriptInterface public void openWideNetSearch(String address) {

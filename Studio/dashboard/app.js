@@ -41,6 +41,34 @@ function saved(){
   try{localStorage.setItem(key,JSON.stringify(state));return true;}
   catch {toast('Browser storage is unavailable. Export a backup before closing.');return false;}
 }
+function saveWorkspaceProfile({name,email,goal}){
+  const previous=state.profile;
+  state.profile={name:name.trim(),email:email.trim(),goal:Number(goal),configured:true};
+  if(saved())return true;
+  state.profile=previous;
+  return false;
+}
+function hasWorkspaceProfile(){
+  const profile=state.profile;
+  return Boolean(profile.configured||profile.email||profile.name!=='Ellis D.'||Number(profile.goal)!==1000);
+}
+function openWorkspaceSetting(tab, selector){
+  const focus=()=>{
+    const target=selector&&view.querySelector(selector);
+    if(!target){document.querySelector('#content').focus();return;}
+    for(let parent=target.parentElement;parent&&parent!==view;parent=parent.parentElement){
+      if(parent.tagName==='DETAILS')parent.open=true;
+    }
+    if(!target.matches('a,button,input,select,textarea,summary'))target.tabIndex=-1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'center'});
+  };
+  if(tab===current())focus();
+  else{
+    window.addEventListener('hashchange',focus,{once:true});
+    location.hash=tab;
+  }
+}
 function toast(message){
   const el=document.querySelector('#toast');
   el.textContent=message;el.classList.add('show');
@@ -89,7 +117,7 @@ function renderLaunch(){
   const due=dueLeads(true);
   return '<section class="hero"><div><p class="kicker">First-hour walkthrough</p><h1>Launch your archive.</h1><p>Get one offer, one way to take payment, and five pitches ready. Work the checklist from step one.</p></div>'+
     '<div class="herostat"><strong>'+done+' / '+steps.length+'</strong><small>checkpoints completed</small><div class="progress" role="progressbar" aria-label="Launch progress" aria-valuemin="0" aria-valuemax="'+steps.length+'" aria-valuenow="'+done+'"><span style="width:'+done/steps.length*100+'%"></span></div></div></section>'+
-    '<section class="card"><button class="quiet" onclick="if(window.ArchiveNative?.configureBackgroundScout){window.ArchiveNative.configureBackgroundScout(!window.ArchiveNative.backgroundScoutEnabled());this.textContent=\'Scout setting updated\';}">Toggle background scouting</button> <a href="#workdesk">Open Workdesk</a></section><div class="metricstrip"><a class="metric" href="#leads" data-metric="all"><small>Prospects</small><strong>'+leads.length+'</strong></a><a class="metric" href="#leads" data-metric="due"><small>Follow-ups due</small><strong>'+due.length+'</strong></a><a class="metric" href="#leads" data-metric="cash"><small>Cash received</small><strong>'+money(cash)+' / '+money(goal)+'</strong></a></div>'+
+    '<section class="card">'+(window.ArchiveNative?.configureBackgroundScout?'<button class="quiet" type="button" data-scout-setup>Background scouting settings</button> ':'')+'<a href="#workdesk">Open Workdesk</a></section><div class="metricstrip"><a class="metric" href="#leads" data-metric="all"><small>Prospects</small><strong>'+leads.length+'</strong></a><a class="metric" href="#leads" data-metric="due"><small>Follow-ups due</small><strong>'+due.length+'</strong></a><a class="metric" href="#leads" data-metric="cash"><small>Cash received</small><strong>'+money(cash)+' / '+money(goal)+'</strong></a></div>'+
     '<div class="layout"><section class="card"><p class="kicker">Step '+(i+1)+' of '+steps.length+' · '+step.time+'</p><h2>'+esc(step.title)+'</h2><p>'+esc(step.why)+'</p><fieldset class="checks" aria-label="Step checklist">'+
     step.checks.map((check,j)=>'<label><input type="checkbox" data-check="'+i+'-'+j+'"'+(state.checks[i+'-'+j]?' checked':'')+'><span>'+esc(check)+'</span></label>').join('')+
     '</fieldset><div class="checkpoint"><b>Checkpoint</b> · '+esc(step.gate)+'</div><div class="row">'+links(step.links)+'</div>'+
@@ -312,6 +340,7 @@ for(const button of document.querySelectorAll('[data-native-tool]')){
 }
 
 view.addEventListener('click',async event=>{
+  if(event.target.closest('[data-scout-setup]')){window.openFoundrySetup?.('scout');return;}
   const track=event.target.closest('[data-track-brief]');
   if(track){
     const brief=window.WideNet.getBrief(track.dataset.trackBrief);
@@ -416,8 +445,7 @@ view.addEventListener('submit',event=>{
     try {window.ArchiveLicensing.configure(values.site);toast('Licensing website saved.');}
     catch(error) {toast(error.message);}
   }else if(form.id==='profile-form'){
-    state.profile={name:values.name.trim(),email:values.email.trim(),goal:Number(values.goal)};
-    if(saved()){render();toast('Profile saved.');}
+    if(saveWorkspaceProfile(values)){render();toast('Profile saved.');}
   }
 });
 window.ArchiveIntake.bind(view);

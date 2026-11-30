@@ -9,6 +9,10 @@ window.ArchiveLicensing = (() => {
     try { return localStorage.getItem(storageKey) || defaultSite; }
     catch { return defaultSite; }
   }
+  function siteConfigured() {
+    try { return Boolean(localStorage.getItem(storageKey)); }
+    catch { return false; }
+  }
   function endpoint(input) {
     let url;
     try { url = new URL(input.trim()); } catch {}
@@ -73,5 +77,5 @@ window.ArchiveLicensing = (() => {
     window.open(url.href, '_blank', 'noopener,noreferrer');
     return 'manual';
   }
-  return {site, configure, launch, proofDestination};
+  return {site, siteConfigured, configure, launch, proofDestination};
 })();
