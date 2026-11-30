@@ -48,7 +48,7 @@ public class HostService extends Service {
  if(file.isDirectory()){file=new File(file,"index.html").getCanonicalFile();if(!file.isFile()&&uri.equals("/"))file=new File(root,"studio/index.html").getCanonicalFile();}
  if(!file.getPath().startsWith(root.getCanonicalPath()+File.separator))return denied();
  String relative=file.getPath().substring(root.getCanonicalPath().length()+1);
- if(relative.toLowerCase(Locale.ROOT).startsWith("studio/"))return denied();
+ if(relative.toLowerCase(Locale.ROOT).startsWith("studio/")||relative.toLowerCase(Locale.ROOT).startsWith("files/"))return denied();
  for(String part:relative.split("/"))if(part.startsWith(".")||Arrays.asList("private","drafts","credentials","secrets","config","revisions").contains(part.toLowerCase(Locale.ROOT)))return denied();
  String name=file.getName().toLowerCase(Locale.ROOT);
  if(!name.matches(".*\\.(html|htm|css|js|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|pdf|mp4|webm|mp3|wav|txt|avif)$"))return denied();
