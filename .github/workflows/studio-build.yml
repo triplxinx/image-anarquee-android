@@ -2,7 +2,7 @@ name: Build iMAG3 Studio
 
 on:
   push:
-    branches: [main, studio-unification, 777-unified]
+    branches: [777-digital-foundry-experimental]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -44,12 +44,12 @@ jobs:
           ARCHIVE_KEYSTORE: ${{ runner.temp }}/studio-ci.p12
           ARCHIVE_KEY_ALIAS: studio-ci
           ARCHIVE_KEY_PASSWORD: studio-ci-ephemeral
-          ARCHIVE_APPLICATION_ID: studio.ellis.archivedesk.fresh
+          ARCHIVE_APPLICATION_ID: studio.ellis.archivedesk.foundry
         run: |
           keytool -genkeypair -noprompt -alias "$ARCHIVE_KEY_ALIAS" -keystore "$ARCHIVE_KEYSTORE" \
             -storepass "$ARCHIVE_KEY_PASSWORD" -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=iMAG3 CI'
-          bash studio-build/android-source/android/build.sh "$RUNNER_TEMP/iMAG3-Studio-Fresh.apk"
-          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/iMAG3-Studio-Fresh.apk" |
+          bash studio-build/android-source/android/build.sh "$RUNNER_TEMP/iMAG3-777-Foundry-Experimental.apk"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/iMAG3-777-Foundry-Experimental.apk" |
             grep -F "package: name='$ARCHIVE_APPLICATION_ID'"
       - uses: actions/upload-artifact@v4
         with:
@@ -60,6 +60,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: iMAG3-Studio-Fresh-TEST
-          path: ${{ runner.temp }}/iMAG3-Studio-Fresh.apk
+          name: iMAG3-777-Foundry-Experimental
+          path: ${{ runner.temp }}/iMAG3-777-Foundry-Experimental.apk
           if-no-files-found: error
