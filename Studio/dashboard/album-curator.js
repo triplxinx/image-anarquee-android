@@ -12,8 +12,8 @@ window.AlbumCurator=(()=>{
   function database(){return dbPromise||=(new Promise((resolve,reject)=>{const q=indexedDB.open('777-curation-v1',1);q.onupgradeneeded=()=>{q.result.createObjectStore('rows',{keyPath:['album','key']});q.result.createObjectStore('settings',{keyPath:'album'});};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error); }));}
   async function store(name,mode,fn){const db=await database();return new Promise((resolve,reject)=>{const tx=db.transaction(name,mode),q=fn(tx.objectStore(name));tx.oncomplete=()=>resolve(q.result);tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}
   function persistRow(album,row){const {blob,...data}=row;return store('rows','readwrite',t=>t.put({...data,album:String(album)}));}
-  function persistSettings(album,s){return store('settings','readwrite',t=>t.put({album:String(album),brief:s.brief||'',limit:s.limit||12,genome:s.genome,deliverable:s.deliverable,niche:s.niche,picks:s.picks.map(p=>({key:p.row.key,chosen:p.chosen,score:p.score,reason:p.reason}))}));}
-  async function restore(album,s){if(s.restored)return; if(s.loading)return s.loading;s.loading=(async()=>{const id=String(album),rows=await store('rows','readonly',t=>t.getAll(IDBKeyRange.bound([id,''],[id,'\uffff'])));const cfg=await store('settings','readonly',t=>t.get(id));s.rows=rows.map(row=>({...row,blob:async()=>{throw Error('Reselect the source photo or ZIP to retrieve the original. Saved originals remain available.');}}));s.ids=new Set(rows.map(r=>r.key));s.genome={...CurationGenome.defaults(),...cfg?.genome};s.deliverable={...DeliverableGenome.defaults(),...cfg?.deliverable};s.niche=cfg?.niche;s.brief=cfg?.brief||'';s.limit=cfg?.limit||12;s.picks=(cfg?.picks||[]).map(p=>({...p,row:s.rows.find(r=>r.key===p.key)})).filter(p=>p.row);s.message=rows.length+' photos restored. Reselect source for unsaved originals.';s.restored=true;})();try{await s.loading;}finally{s.loading=null;}}
+  function persistSettings(album,s){return store('settings','readwrite',t=>t.put({album:String(album),brief:s.brief||'',limit:s.limit||12,genome:s.genome,deliverable:s.deliverable,lastError:s.lastError,niche:s.niche,picks:s.picks.map(p=>({key:p.row.key,chosen:p.chosen,score:p.score,reason:p.reason}))}));}
+  async function restore(album,s){if(s.restored)return; if(s.loading)return s.loading;s.loading=(async()=>{const id=String(album),rows=await store('rows','readonly',t=>t.getAll(IDBKeyRange.bound([id,''],[id,'\uffff'])));const cfg=await store('settings','readonly',t=>t.get(id));s.rows=rows.map(row=>({...row,blob:async()=>{throw Error('Reselect the source photo or ZIP to retrieve the original. Saved originals remain available.');}}));s.ids=new Set(rows.map(r=>r.key));s.genome={...CurationGenome.defaults(),...cfg?.genome};s.deliverable={...DeliverableGenome.defaults(),...cfg?.deliverable};s.lastError=cfg?.lastError;s.niche=cfg?.niche;s.brief=cfg?.brief||'';s.limit=cfg?.limit||12;s.picks=(cfg?.picks||[]).map(p=>({...p,row:s.rows.find(r=>r.key===p.key)})).filter(p=>p.row);s.message=rows.length+' photos restored. Reselect source for unsaved originals.';s.restored=true;})();try{await s.loading;}finally{s.loading=null;}}
   function controls(a){
     return `<details class="curation" data-curation="${safe(a.id)}"><summary>Scan &amp; curate this album</summary>
       <p>Open the source album, select authorized photos or add a downloaded ZIP. Scan in multiple batches; thumbnails and shortlist are saved locally. Re-select source photos after restarting to fetch unsaved originals.</p>
@@ -29,7 +29,7 @@ window.AlbumCurator=(()=>{
       <div data-review hidden><details><summary>Manufacture selected deliverables</summary><label>Product title<input data-product-title maxlength="120"></label><label>Product format<select data-product-format><option value="html">Self-contained HTML exhibition</option><option value="contact-sheet">PNG contact sheet</option><option value="poster">PNG concept poster</option><option value="diptych">PNG diptych</option><option value="cover">PNG cover artwork</option></select></label><label>Source quality<select data-resolution><option value="preview">Fast thumbnail proof</option><option value="original">Original-source production draft</option></select></label><label><input type="checkbox" data-production-rights> I have permission to produce this deliverable.</label><details><summary>Deliverable Genome — layout and packaging</summary><div data-deliverable-settings></div></details><button type="button" data-preflight>Check production quality</button><pre data-qc role="status"></pre><button type="button" data-manufacture>Manufacture private deliverable</button><button type="button" data-diagnostics>Export troubleshooting report</button><button type="button" data-product-desk>Send concept and evidence to Workdesk</button></details><details><summary>Commercial niche validation</summary><label>Exact Wikipedia topic (optional)<input data-topic maxlength="180"></label><button type="button" data-validate>Check live topic evidence and verified leads</button><div data-niche-results></div></details><button data-save>Accept &amp; save selected originals</button>
       <label><input type="checkbox" data-rights> I have permission to publish these selected previews.</label>
       ${android?'<p>Approved watermarked previews publish directly to your 777 website storage.</p>':''}
-      <button data-publish>Publish selected watermarked proofs to XXX!NK</button></div></details>`;
+      <button data-publish>Stage approved watermarked proofs in website gallery</button><button type="button" data-verify-gallery>Verify staged gallery links</button><div data-gallery-receipts role="status"></div></div></details>`;
   }
   function rank(rows,brief,titles,limit){
     const terms=keywords(brief), demand=keywords(titles.join(' '));
@@ -87,14 +87,16 @@ window.AlbumCurator=(()=>{
       function productionOptions(){return {resolution:q('resolution').value,rights:q('production-rights').checked,genome:s.deliverable};}
       function checkProduction(){const opts=productionOptions(),qc=DeliverableGenome.preflight(s.picks,q('product-format').value,opts,s.deliverable);q('qc').textContent=[qc.errors.length?'BLOCKED':'Preflight passed — visual review required',...qc.errors.map(x=>'ERROR: '+x),...qc.warnings.map(x=>'WARNING: '+x)].join('\n');return qc;}
       q('preflight').onclick=()=>work(async()=>{checkProduction();});
-      q('diagnostics').onclick=()=>work(async()=>{const data={created:new Date().toISOString(),module:'curation',indexed:s.rows.length,selected:s.picks.filter(p=>p.chosen).length,configuration:s.deliverable,lastError:s.lastError||null,publication:s.publication||null};await CurationManufacture.save({name:'777-diagnostics.json',blob:new Blob([JSON.stringify(data,null,2)],{type:'application/json'})});});
+      q('diagnostics').onclick=()=>work(async()=>{const data={created:new Date().toISOString(),module:'curation',indexed:s.rows.length,selected:s.picks.filter(p=>p.chosen).length,configuration:s.deliverable,lastError:s.lastError||null,publication:s.rows.filter(r=>r.receipt).map(r=>({status:r.receipt.status,localVerified:r.receipt.localVerified,publicVerified:r.receipt.publicVerified,error:r.receipt.error}))};await CurationManufacture.save({name:'777-diagnostics.json',blob:new Blob([JSON.stringify(data,null,2)],{type:'application/json'})});});
       q('manufacture').onclick=()=>work(async()=>{const qc=checkProduction();if(qc.errors.length)throw Error('QC_PREFLIGHT: '+qc.errors.join('; '));const title=q('product-title').value.trim()||s.genome?.concept||a.name;const opts=productionOptions();let product=await CurationManufacture.manufacture(s.picks,s.genome,title,q('product-format').value,report,opts);if(s.deliverable.package)product=await DeliverableGenome.packageProduct(product,{deliverable:qc.genome,curation:s.genome,format:q('product-format').value,title},qc,s.picks,opts);await CurationManufacture.save(product);report('Private deliverable generated; complete the save dialog. No publication.');});
       q('product-desk').onclick=()=>work(async()=>{const chosen=s.picks.filter(p=>p.chosen);if(!chosen.length)throw Error('Select images first.');const title=q('product-title').value.trim()||s.genome?.concept||a.name;const notes=[CurationGenome.describe(s.genome),'Format: '+q('product-format').value,'Selected images: '+chosen.map(p=>p.row.name).join(', '),'Evidence: '+(s.niche?.briefs||[]).map(b=>b.title+' '+b.url).join('; '),'Rights and source resolution require review before commercial delivery.'].join('\n').slice(0,3000);const row={id:crypto.randomUUID(),name:title,kind:'prospect',category:q('product-format').value==='html'?'landing':'design',verified:false,approval:'draft',notes,quoteScope:'Prepare '+q('product-format').value+' using '+chosen.length+' selected images.',assetSelection:chosen.map(p=>p.row.saved).filter(Boolean).join(',')};if(!window.ArchiveWorkdesk.addCampaign(row))throw Error('Workdesk save failed');location.hash='workdesk';});
       q('cluster').onclick=()=>work(async()=>{const limit=Math.max(0,Math.min(16,Number(q('distance').value)||0));const groups=await CurationManufacture.cluster(s.rows,limit,report);for(const [i,g] of groups.entries())for(const row of g){row.group='visual-'+i;await persistRow(a.id,row);}q('cluster-result').textContent=groups.length+' visual groups · '+groups.filter(g=>g.length>1).length+' groups with similar images. No photos deleted.';report('Visual groups saved; curate again to diversify selections.');});
+      function showReceipts(){const box=q('gallery-receipts');box.replaceChildren();for(const {row} of s.picks){const r=row.receipt;if(!r)continue;const line=document.createElement('p');line.textContent=row.name+' — '+(r.written?'Stored':'Not stored')+' · '+(r.localVerified?'Local HTTP verified':'Local HTTP unverified')+' · '+(r.publicVerified?'Public HTTP verified':'Public HTTP unverified')+(r.error?' · '+r.error:'');box.append(line);if(r.publicVerified&&r.path){const link=document.createElement('a');link.href='https://777.xxxink.xyz'+r.path;link.textContent='Open verified image';box.append(link);}}}
+      q('verify-gallery').onclick=()=>work(async()=>{if(!android||!window.ArchiveNative?.verify777GalleryReceipt)throw Error('Native receipt verification unavailable. Use the website gallery directly.');let verified=0;for(const {row} of s.picks.filter(p=>p.chosen)){if(!row.receipt?.written)continue;const r=JSON.parse(ArchiveNative.verify777GalleryReceipt(row.receipt.path,row.receipt.hash));Object.assign(row.receipt,r);await persistRow(a.id,row);if(r.publicVerified)verified++;showReceipts();}report(verified+' public image links verified. Gallery presentation still requires visual review.');});
       function update(){
         q('fields').disabled=s.busy;q('rank').disabled=s.busy||!s.rows.length;
         q('rank').className=s.rows.length?'primary':'quiet';q('review').hidden=!s.picks.length;
-        q('save').disabled=q('publish').disabled=q('manufacture').disabled=q('validate').disabled=q('product-desk').disabled=s.busy;q('message').textContent=s.message;
+        q('save').disabled=q('publish').disabled=q('manufacture').disabled=q('validate').disabled=q('product-desk').disabled=q('verify-gallery').disabled=s.busy;q('message').textContent=s.message;
       }
       function draw(){
         for(const img of q('picks').querySelectorAll('img'))URL.revokeObjectURL(img.src);
@@ -105,11 +107,11 @@ window.AlbumCurator=(()=>{
           img.src=URL.createObjectURL(p.row.thumbnail);img.alt='';img.width=96;
           img.onload=img.onerror=()=>URL.revokeObjectURL(img.src);
           label.append(check,img,document.createTextNode(p.row.name+' · '+p.reason));q('picks').append(label);
-        }update();
+        }showReceipts();update();
       }
       async function work(fn){
         if(s.busy)return;s.busy=true;update();
-        try{await restore(a.id,s);await fn();await persistSettings(a.id,s);}catch(e){s.lastError={at:new Date().toISOString(),message:String(e.message||'Operation interrupted').slice(0,500)};report(s.lastError.message+' — check source access, configuration and available storage; retry after correction.');}
+        try{await restore(a.id,s);await fn();await persistSettings(a.id,s);}catch(e){s.lastError={at:new Date().toISOString(),message:String(e.message||'Operation interrupted').slice(0,500)};report(s.lastError.message+' — check source access, configuration and available storage; retry after correction.');await persistSettings(a.id,s).catch(()=>{});}
         finally{s.busy=false;draw();if(!root.isConnected)mountCurrent();}
       }
       function mountCurrent(){const current=document.querySelector('#content');if(current)mount(current,albums);}
@@ -171,7 +173,9 @@ window.AlbumCurator=(()=>{
             if(android){
               const blob=await proof(await ArchiveIntake.savedOriginal(row.saved),a.name);
               const jpeg=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
-              if(!ArchiveNative.publish777Proof(a.name,row.name,jpeg))throw Error('Local publication failed. Import the website in 777 Studio first.');
+              if(!ArchiveNative.publish777ProofReceipt)throw Error('Install the new receipt-enabled APK.');
+              row.receipt=JSON.parse(ArchiveNative.publish777ProofReceipt(a.name,row.name,jpeg));await persistRow(a.id,row);showReceipts();
+              if(!row.receipt.written)throw Error(row.receipt.error||'GALLERY_WRITE: Local publication failed');
               row.published=true;await persistRow(a.id,row);
             }else{
             const form=new FormData();for(const [key,val] of Object.entries({csrf,source:'curated-proof',approved:'1',title:row.name,gallery:a.name}))form.set(key,val);
@@ -182,7 +186,7 @@ window.AlbumCurator=(()=>{
           }
           done++;
         }
-        report(done+(publish?' watermarked previews published in the XXX!NK gallery.':' originals saved in Album intake.'));
+        report(done+(publish?(android?' watermarked proofs staged locally. Verify gallery links before claiming public availability.':' watermarked proofs accepted by the website; review public gallery.'):' originals saved in Album intake.'));
         ArchiveIntake.mount(albums);
       }
       q('save').onclick=()=>work(()=>accept(false));q('publish').onclick=()=>work(()=>accept(true));
