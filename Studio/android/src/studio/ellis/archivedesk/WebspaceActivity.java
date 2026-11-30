@@ -25,6 +25,12 @@ public final class WebspaceActivity extends Activity {
         add(links, "Site", () -> site.loadUrl(PUBLIC_ROOT + "/"));
         add(links, "Files", () -> site.loadUrl(PUBLIC_ROOT + "/files"));
         add(links, "777 host", () -> startActivity(new Intent(this, HostActivity.class)));
+        if(getIntent().getBooleanExtra("acid-dock",false)){
+            com.acid.camera.AcidLiveTile tile=new com.acid.camera.AcidLiveTile(this,
+                com.acid.camera.MainActivity::dashboardFrame,this::finish);
+            float density=getResources().getDisplayMetrics().density;
+            links.addView(tile,new LinearLayout.LayoutParams(Math.round(100*density),Math.round(53*density)));
+        }
         panel.addView(links);
         site = new WebView(this);
         site.getSettings().setJavaScriptEnabled(true);

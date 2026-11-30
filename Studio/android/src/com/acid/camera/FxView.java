@@ -15,6 +15,7 @@ class FxView extends TextureView implements TextureView.SurfaceTextureListener {
  static Bitmap processStill(Context context,Bitmap bitmap,FxState state)throws Exception {
   ShaderEngine engine=new ShaderEngine(context,null);
   try {
+   engine.stillTime=.125f;
    int texture=engine.render(bitmap,state);
    if(state.temporal())texture=engine.render(bitmap,state);
    return engine.read(texture);

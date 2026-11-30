@@ -10,7 +10,7 @@ import java.util.*;
 import org.json.*;
 
 /** The source file is immutable. Drafts and undo history live in a separate atomic file. */
-final class AcidProject {
+public final class AcidProject {
     enum Format {
         PHOTO("Photo",0,0), COVER("Album cover",3000,3000), FLYER("Flyer",2400,3000),
         EMAIL("Email artwork",1200,630), DOCUMENTARY("Documentary still",1920,1080),
@@ -54,6 +54,18 @@ final class AcidProject {
     Edit current() {return history.get(position).copy();}
 
     static File library(Context context) {return new File(context.getFilesDir(),"acid-projects");}
+    public static File original(Context context,String identifier) {
+        if(identifier==null||!identifier.matches("[0-9]{13}-[a-f0-9-]{36}"))return null;
+        File file=new File(new File(library(context),identifier),"source");
+        return file.isFile()?file:null;
+    }
+    public static String mime(File file) {
+        BitmapFactory.Options bounds=new BitmapFactory.Options();
+        bounds.inJustDecodeBounds=true;
+        BitmapFactory.decodeFile(file.getPath(),bounds);
+        return bounds.outMimeType;
+    }
+
     static AcidProject create(Context context,InputStream source,Edit edit) throws Exception {
         File directory=new File(library(context),System.currentTimeMillis()+"-"+UUID.randomUUID());
         if(!directory.mkdirs())throw new IOException("Cannot create capture project");

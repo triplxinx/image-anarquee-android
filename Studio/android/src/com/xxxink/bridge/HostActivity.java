@@ -66,14 +66,14 @@ public class HostActivity extends Activity {
  }
 
  private void startTunnel() {
-  TermuxBridge.run(this, TermuxBridge.START);
+  TermuxBridge.task(this,"start");
   status.setText("Public tunnel start requested. Check the terminal result and open the public site to verify.");
  }
 
  private void stopHosting() {
   stopService(new Intent(this,HostService.class));
   if(TermuxBridge.hasPermission(this)){
-   TermuxBridge.run(this,TermuxBridge.STOP);
+   TermuxBridge.task(this,"stop");
    status.setText("Local stop and dedicated tunnel stop requested.");
   }else status.setText("Local stop requested. Any tunnel started separately in Termux is still controlled there.");
  }
@@ -91,7 +91,7 @@ public class HostActivity extends Activity {
    switch(choice){
     case 0: startWithTunnel(); break;
     case 1: stopHosting(); break;
-    case 2: TermuxBridge.run(this,TermuxBridge.CHECK); break;
+    case 2: TermuxBridge.task(this,"check"); break;
     case 3: startActivity(new Intent(this,TerminalActivity.class)); break;
     case 4: startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://"+TermuxBridge.DOMAIN))); break;
     default: break;

@@ -71,3 +71,6 @@ cp -R "$studio/web/." "$out/web/"
 cp "$studio/android/assets/"mobile.{css,js} "$out/web/xxxznx/public/_pocket/"
 cp "$studio/web/xxxznx/public/_pocket/"header.{mp4,webp} "$studio/web/xxxznx/public/legacy.json" "$out/android-source/android/assets/"
 cp -R "$out/android-source/dist" "$out/web/xxxznx/public/studio"
+
+# Bundle the exact PHP and dashboard sources for private Termux preview and Git revisions.
+(cd "$out/web/xxxznx" && zip -q -r "$out/android-source/android/assets/termux/xxxink.zip" public)

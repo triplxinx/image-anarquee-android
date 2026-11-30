@@ -7,6 +7,7 @@ import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
 import com.xxxink.bridge.TerminalActivity;
@@ -124,6 +125,29 @@ final class AcidHud {
         showPage(-1);
     }
 
+    void saveState(Bundle state) {
+        state.putString("acid-edit",project==null?null:project.dir.getName());
+        if(exportProject!=null&&pendingExport!=null) {
+            state.putString("acid-export",exportProject.dir.getName());
+            try{state.putString("acid-edit-data",pendingExport.json().toString());}
+            catch(org.json.JSONException ignored){}
+            state.putBoolean("acid-export-png",png);
+        }
+    }
+    void restoreState(Bundle state) {
+        if(state==null)return;
+        File editing=AcidProject.original(camera,state.getString("acid-edit"));
+        if(editing!=null)open(editing.getParentFile());
+        File destination=AcidProject.original(camera,state.getString("acid-export"));
+        if(destination!=null){
+            try{
+                exportProject=AcidProject.open(destination.getParentFile());
+                pendingExport=AcidProject.Edit.parse(new org.json.JSONObject(state.getString("acid-edit-data")));
+                png=state.getBoolean("acid-export-png");
+            } catch(Exception ignored){exportProject=null;}
+        }
+    }
+
     private int dp(float value) {return camera.dp(value);}
     private LinearLayout column() {return camera.column();}
     private LinearLayout row() {return camera.row();}
@@ -200,7 +224,12 @@ final class AcidHud {
         LinearLayout line=row();add(line,chip(a,first));add(line,chip(b,next));links.addView(line);
     }
     private void dashboard(String route){showWorkspace(false);camera.openDashboard(route);}
-    private void nativeModule(Class<?> type){showWorkspace(false);camera.startActivity(new Intent(camera,type));}
+    private void nativeModule(Class<?> type) {
+        showWorkspace(false);
+        Intent intent=new Intent(camera,type);
+        if(type==TerminalActivity.class||type==WebspaceActivity.class)camera.openDocked(intent);
+        else camera.startActivity(intent);
+    }
     private void help(){
         new AlertDialog.Builder(camera).setTitle("ACID HUD gestures").setMessage(
             "Pull down Workspace to find Studio tools. Swipe across the bottom handles to change panels. Swipe up on Gallery to review captures.\n\nTap the viewfinder to focus, pinch to zoom, and double-tap for lens effects. Tap an effect name to preview it in the selected slot.\n\nChoose Export to set what happens when you capture. Project edits and undo history are saved with the photo.")
@@ -422,6 +451,10 @@ final class AcidHud {
             editingStatus.setText("Original preview · Tap Review draft to restore edits");
         };
         linkRow(editorControls,"View original",showOriginal,"Review draft",this::renderPreview);
+        linkRow(editorControls,"Use in Studio",()->handoff("studio"),"Queue in Ingestion",()->handoff("albums"));
+        editorControls.addView(chip("Process in Termux",()->camera.openDocked(
+            new Intent(camera,TerminalActivity.class).putExtra("acid-capture",project.dir.getName()))),
+            new LinearLayout.LayoutParams(-1,dp(48)));
         if(parameters) {
             FxState.Slot fx=edit.fx.slots[editSlot];
             slider(editorControls,"Mix",100,Math.round(fx.mix*100),p->{fx.mix=p/100f;commit(edit);});
@@ -433,6 +466,10 @@ final class AcidHud {
             }
         }
         renderPreview();
+    }
+    private void handoff(String route) {
+        String id=project.dir.getName();
+        camera.openDashboard(route,id);
     }
     private void slider(LinearLayout group,String label,int max,int progress,Consumer<Integer> released) {
         text(group,label);

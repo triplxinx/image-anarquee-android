@@ -356,7 +356,11 @@ window.ArchiveIntake = (() => {
   async function savedOriginal(hash){
     return (await request('readonly',store=>store.get(hash)))?.original;
   }
-  return {saveCurated,savedOriginal,preview,mount,bind,wideAssets,openForStudio,markup: `
+  function queueCapture(file) {
+    if (!queue.some(entry=>fileKey(entry)===fileKey(file))) queue.push(file);
+    if (panel()) {renderQueue();displayProgress(queued());}
+  }
+  return {queueCapture,saveCurated,savedOriginal,preview,mount,bind,wideAssets,openForStudio,markup: `
     <section class="card photo-intake" id="photo-intake">
       <div class="spread"><div><p class="kicker">Image catalog</p><h2>Import photos</h2></div><span class="badge">50 per batch</span></div>
       <p>Choose the images you want to catalog. Imports are private to this browser or Android app. A thumbnail and file details are saved for each unique image.</p>

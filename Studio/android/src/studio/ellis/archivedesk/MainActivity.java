@@ -86,6 +86,8 @@ public final class MainActivity extends Activity {
     private WebView browser;
     private boolean acidDashboard;
     private String workspaceRoute;
+    private volatile String acidCapture;
+    private boolean captureDispatched;
 
     private String acidRoute(Intent intent) {
         String route=intent.getStringExtra("acid-route");
@@ -136,6 +138,8 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         acidDashboard=getIntent().getBooleanExtra("acid-dashboard",false);
         workspaceRoute=acidRoute(getIntent());
+        acidCapture=getIntent().getStringExtra("acid-capture");
+        captureDispatched=saved!=null&&saved.getBoolean("captureDispatched");
         if (saved != null) {
             pendingCard = saved.getString("pendingCard");
             pendingView = saved.getString("pendingView");
@@ -168,7 +172,13 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);
         String route=acidRoute(intent);
-        if(route!=null)browser.evaluateJavascript("location.hash="+org.json.JSONObject.quote(route),null);
+        if(route!=null) {
+            workspaceRoute=route;
+            acidCapture=intent.getStringExtra("acid-capture");
+            captureDispatched=false;
+            if(acidCapture==null)browser.evaluateJavascript("location.hash="+org.json.JSONObject.quote(route),null);
+            else offerCapture();
+        }
     }
     @Override protected void onDestroy(){
         if(browser!=null){
@@ -181,6 +191,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();if(browser!=null)browser.evaluateJavascript("window.syncBackgroundScout?.()",null);}
     @Override protected void onSaveInstanceState(Bundle state) {
         browser.saveState(state);
+        state.putBoolean("captureDispatched",captureDispatched);
         state.putString("pendingCard",pendingCard);
         state.putString("pendingView",pendingView);
         state.putString("pendingBundle",pendingBundle);
@@ -194,7 +205,29 @@ public final class MainActivity extends Activity {
 
     private final WideFeed wideFeed = new WideFeed();
 
+    private void offerCapture() {
+        if(captureDispatched||acidCapture==null||!("studio".equals(workspaceRoute)||"albums".equals(workspaceRoute)))return;
+        java.io.File file=com.acid.camera.AcidProject.original(this,acidCapture);
+        if(file==null)return;
+        captureDispatched=true;
+        String mime=com.acid.camera.AcidProject.mime(file);
+        String extension="image/jpeg".equals(mime)?"jpg":"image/png".equals(mime)?"png":"image/webp".equals(mime)?"webp":null;
+        if(extension==null){notifyUser("Export this image as JPEG or PNG before sending it to Studio.");return;}
+        String route=org.json.JSONObject.quote(workspaceRoute);
+        String name=org.json.JSONObject.quote("ACID-"+acidCapture.substring(0,13)+"."+extension);
+        String source=org.json.JSONObject.quote("/acid-capture/"+acidCapture);
+        String hook="(async()=>{const route="+route+";const r=await fetch("+source+");"
+            +"if(!r.ok)throw Error('Capture unavailable');const image=await r.blob();"
+            +"if(route==='studio')await ArchiveStudio.useMedia(image,"+name+");"
+            +"else ArchiveIntake.queueCapture(new File([image],"+name+",{type:image.type,lastModified:"+acidCapture.substring(0,13)+"}));"
+            +"if(location.hash==='#'+route)render();else location.hash=route;})()";
+        browser.evaluateJavascript(hook+".catch(e=>toast(e.message||'The photo could not be handed to this workspace.'))",null);
+    }
+
     private final class DashboardClient extends WebViewClient {
+        @Override public void onPageFinished(WebView view,String url){
+            if(local(Uri.parse(url)))offerCapture();
+        }
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
             if (local(uri)) {
@@ -207,6 +240,14 @@ public final class MainActivity extends Activity {
                     && "xxxznx.3xink.com".equals(uri.getHost()) && uri.getPort()==-1
                     && "/".equals(uri.getPath()) && "action=upload".equals(uri.getEncodedQuery())) return null;
             String path = uri.getPath();
+            String selectedCapture=acidCapture;
+            if (selectedCapture!=null&&!request.isForMainFrame()&&"GET".equals(request.getMethod())&&"https".equals(uri.getScheme())
+                    &&HOST.equals(uri.getHost())&&uri.getPort()==-1&&("/acid-capture/"+selectedCapture).equals(path)) {
+                java.io.File file=com.acid.camera.AcidProject.original(MainActivity.this,selectedCapture);
+                if(file!=null)try {
+                    return new WebResourceResponse(com.acid.camera.AcidProject.mime(file),null,new java.io.FileInputStream(file));
+                }catch(IOException ignored){}
+            }
             if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && uri.getPort()==-1
                 && "/wide-feed.php".equals(path) && "GET".equals(request.getMethod()) && !request.isForMainFrame()) {
                 return wideFeed.respond(getAssets(), uri);
