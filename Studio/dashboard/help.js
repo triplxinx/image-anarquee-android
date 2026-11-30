@@ -152,7 +152,7 @@
   back.onclick=()=>{page--;paint();};next.onclick=()=>{page++;paint();};
   dialog.querySelector('[data-help-close]').onclick=()=>dialog.close();
   function target(evt){
-    if(!enabled||dialog.open||!(evt.target instanceof Element)||toggle.contains(evt.target)||evt.target.closest('#welcome,#resume-training,#show-welcome'))return null;
+    if(!enabled||dialog.open||!(evt.target instanceof Element)||toggle.contains(evt.target)||evt.target.closest('#welcome,#resume-training,#show-welcome,[data-open-setup]'))return null;
     const e=evt.target.closest(selector);return e?.matches('label')?e.control||e:e;
   }
   function block(evt){evt.preventDefault();evt.stopImmediatePropagation();}

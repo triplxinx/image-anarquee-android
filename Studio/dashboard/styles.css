@@ -256,3 +256,8 @@ body{background-image:radial-gradient(#454a40 .75px,transparent .95px);backgroun
 .setup-actions{display:flex;flex-wrap:wrap;gap:6px}
 .setup-feedback:not([hidden]){color:var(--accent)}
 #setup-nav{justify-content:space-between}
+
+.setup-entry{margin-bottom:14px;border-color:var(--accent)}
+.setup-entry h2{margin:0 0 6px}
+.setup-entry p{margin:0 0 10px}
+#resume-training{bottom:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));min-height:44px}

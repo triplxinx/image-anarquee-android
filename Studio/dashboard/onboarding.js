@@ -10,6 +10,7 @@
   const byId=new Map(window.FoundryLessons.map(lesson=>[lesson.id,lesson]));
   const tracks=window.FoundryTracks;
   const key='777.onboarding.v1';
+  const setupIntroRevision=1;
   const object=value=>value && typeof value==='object' && !Array.isArray(value) ? value : {};
   let saved={};
   try{saved=object(JSON.parse(localStorage.getItem(key)));}catch{}
@@ -22,7 +23,8 @@
     notes:object(saved.notes),
     examples:saved.examples===true,
     practicing:byId.has(saved.practicing)?saved.practicing:null,
-    setupReturn:typeof saved.setupReturn==='string'?saved.setupReturn:null
+    setupReturn:typeof saved.setupReturn==='string'?saved.setupReturn:null,
+    setupIntroRevision:Number.isInteger(saved.setupIntroRevision)?saved.setupIntroRevision:0
   };
   const track=()=>tracks.find(item=>item.id===state.track);
   const lesson=()=>byId.get(state.current);
@@ -41,7 +43,7 @@
     catch{message('This device could not save guide progress. Export Markdown to keep your notes.');}
   }
   function updateResume(){
-    resume.textContent=state.setupReturn?'Return to setup':state.practicing?'Return to lesson':'Setup & guide';
+    resume.textContent=state.setupReturn?'Return to setup':state.practicing?'Return to lesson':'Setup & onboarding';
     resume.setAttribute('aria-label',state.practicing&&!state.setupReturn
       ?resume.textContent+' · '+byId.get(state.practicing).title:resume.textContent);
   }
@@ -61,11 +63,12 @@
     dialog.close();
   }
   function openSetup(id=state.setupReturn){
-    state.seen=true;
-    state.setupReturn=null;
-    persist();
     window.FoundrySetup.render(leaveSetup,open,id);
     showPane(true);
+    state.seen=true;
+    state.setupReturn=null;
+    state.setupIntroRevision=Math.max(state.setupIntroRevision,setupIntroRevision);
+    persist();
     updateResume();
     if(id){
       const row=[...get('setup-tasks').querySelectorAll('details')].find(item=>item.dataset.setupId===id);
@@ -197,5 +200,5 @@
   window.openFoundryLesson=open;
   window.openFoundrySetup=openSetup;
   window.refreshFoundrySetup=window.FoundrySetup.refresh;
-  if(state.seen)updateResume();else openSetup();
+  if(state.setupIntroRevision<setupIntroRevision)openSetup();else updateResume();
 })();

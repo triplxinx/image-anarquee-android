@@ -111,11 +111,16 @@ function cashReceived(){return leads.reduce((sum,lead)=>sum+(Number(data(lead.id
 function pageIntro(kicker,title,description){
   return '<div class="sectiontop"><p class="kicker">'+esc(kicker)+'</p><h1>'+esc(title)+'</h1><p class="muted">'+esc(description)+'</p></div>';
 }
+function setupCard(){
+  return '<section class="card setup-entry"><h2>Set up your workspace</h2>'+
+    '<p>Configure photo sources, licensing, hosting, and the tools you use.</p>'+
+    '<button class="primary" type="button" data-open-setup>Open onboarding</button></section>';
+}
 function renderLaunch(){
   const i=state.step,step=steps[i],done=steps.filter((_,index)=>completed(index)).length;
   const cash=cashReceived(),goal=Number(state.profile.goal)||1000;
   const due=dueLeads(true);
-  return '<section class="hero"><div><p class="kicker">First-hour walkthrough</p><h1>Launch your archive.</h1><p>Get one offer, one way to take payment, and five pitches ready. Work the checklist from step one.</p></div>'+
+  return setupCard()+'<section class="hero"><div><p class="kicker">First-hour walkthrough</p><h1>Launch your archive.</h1><p>Get one offer, one way to take payment, and five pitches ready. Work the checklist from step one.</p></div>'+
     '<div class="herostat"><strong>'+done+' / '+steps.length+'</strong><small>checkpoints completed</small><div class="progress" role="progressbar" aria-label="Launch progress" aria-valuemin="0" aria-valuemax="'+steps.length+'" aria-valuenow="'+done+'"><span style="width:'+done/steps.length*100+'%"></span></div></div></section>'+
     '<section class="card">'+(window.ArchiveNative?.configureBackgroundScout?'<button class="quiet" type="button" data-scout-setup>Background scouting settings</button> ':'')+'<a href="#workdesk">Open Workdesk</a></section><div class="metricstrip"><a class="metric" href="#leads" data-metric="all"><small>Prospects</small><strong>'+leads.length+'</strong></a><a class="metric" href="#leads" data-metric="due"><small>Follow-ups due</small><strong>'+due.length+'</strong></a><a class="metric" href="#leads" data-metric="cash"><small>Cash received</small><strong>'+money(cash)+' / '+money(goal)+'</strong></a></div>'+
     '<div class="layout"><section class="card"><p class="kicker">Step '+(i+1)+' of '+steps.length+' · '+step.time+'</p><h2>'+esc(step.title)+'</h2><p>'+esc(step.why)+'</p><fieldset class="checks" aria-label="Step checklist">'+
@@ -185,7 +190,7 @@ function renderAlbums(){
     '<p id="scan-status" role="status" class="small">'+state.files.length+' unique fingerprints saved.</p><div id="scan-output"></div><h3>Overlap checklist</h3><ul class="checkslist"><li>Pick one master for an exact duplicate.</li><li>Co-locate alternate crops and stylized edits.</li><li>Confirm credit and permission before adding files to a commercial batch.</li></ul></section></div>';
 }
 function renderSystems(){
-  return pageIntro('Operations','Systems','Set up what the direct sale needs today, then add marketplaces and repeatable workflows as the archive grows.')+
+  return pageIntro('Operations','Systems','Manage your workspace, backups, and lead updates.')+setupCard()+
     '<div class="systemgrid"><section class="card"><h3>Profile and goal</h3><form id="profile-form" class="formgrid"><label class="field">Display name<input name="name" maxlength="100" value="'+esc(state.profile.name)+'"></label>'+
     '<label class="field">Public reply email<input type="email" name="email" value="'+esc(state.profile.email)+'"></label><label class="field">Cash goal ($)<input type="number" name="goal" min="1" step="1" required value="'+esc(state.profile.goal)+'"></label><div><button class="primary">Save profile</button></div></form></section>'+
     '<section class="card"><h3>Backup and reminders</h3><p>Progress and contact notes are saved in this browser. Export a backup if you want to move them to another device. Import replaces the current browser’s data.</p><div class="row"><button class="quiet" data-calendar>Follow-up calendar ↓</button><button class="quiet" data-backup>JSON backup ↓</button></div><label class="field" style="margin-top:12px">Restore JSON backup<input id="import" type="file" accept="application/json,.json"></label></section>'+
@@ -340,6 +345,7 @@ for(const button of document.querySelectorAll('[data-native-tool]')){
 }
 
 view.addEventListener('click',async event=>{
+  if(event.target.closest('[data-open-setup]')){window.openFoundrySetup?.();return;}
   if(event.target.closest('[data-scout-setup]')){window.openFoundrySetup?.('scout');return;}
   const track=event.target.closest('[data-track-brief]');
   if(track){
