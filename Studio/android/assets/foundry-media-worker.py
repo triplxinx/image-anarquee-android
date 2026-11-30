@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """777 Foundry media worker. Runs locally in Termux; never publishes."""
-import argparse, contextlib, fcntl, hashlib, json, os, pathlib, shutil, sqlite3, subprocess, time, uuid
+import argparse, fcntl, hashlib, json, os, pathlib, shutil, sqlite3, subprocess, time
 
 EXT = {".mp4":"video", ".mov":"video", ".mkv":"video", ".webm":"video",
        ".mp3":"audio", ".wav":"audio", ".flac":"audio", ".m4a":"audio", ".ogg":"audio",
@@ -40,6 +40,8 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("root",type=pathlib.Path)
     parser.add_argument("--once",action="store_true")
+    parser.add_argument("--settle",type=int,default=20)
+    parser.add_argument("--poll",type=int,default=10)
     parser.add_argument("--retry-failed",action="store_true")
     a=parser.parse_args()
     root=a.root.resolve(strict=True)
@@ -69,8 +71,9 @@ def main():
                 prev=seen.get(p.name)
                 if not prev or prev[0]!=sig:
                     seen[p.name]=(sig,now)
-                    continue
-                if now-prev[1]<20: continue
+                    if a.settle>0: continue
+                    prev=(sig,now)
+                if now-prev[1]<a.settle: continue
                 key=hashlib.sha256((p.name+"\0"+sig).encode()).hexdigest()
                 db.execute("insert or ignore into jobs(id,name,sig,kind,state) values(?,?,?,?,'queued')",(key,p.name,sig,EXT[p.suffix.lower()]))
             seen={k:v for k,v in seen.items() if k in present}
@@ -104,5 +107,5 @@ def main():
             tmp=state/"status.tmp";tmp.write_text(json.dumps(status,indent=2),encoding="utf8");tmp.replace(state/"status.json")
             print(json.dumps(status["counts"]),flush=True)
             if a.once: break
-            time.sleep(10 if not row else 2)
+            time.sleep(max(1,a.poll) if not row else 2)
 if __name__=="__main__": main()
