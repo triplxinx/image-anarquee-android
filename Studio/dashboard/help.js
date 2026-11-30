@@ -4,7 +4,27 @@
   const title=dialog.querySelector('h2'),body=dialog.querySelector('p'),count=dialog.querySelector('small');
   const back=dialog.querySelector('[data-help-back]'),next=dialog.querySelector('[data-help-next]');
   const selector='button,a[href],input,select,textarea,summary,label,[role="button"],[contenteditable="true"],[tabindex="0"],[data-desk-refresh-zone]';
+  const lessonRules=[
+    ['[data-genome],[data-mutate],[data-genome-save],[data-genome-load]','curate'],
+    ['[data-cluster],[data-distance]','cluster'],
+    ['[data-validate],[data-topic]','niche'],
+    ['[data-deliverable-settings],[data-preflight],[data-manufacture],[data-resolution],[data-production-rights]','manufacture'],
+    ['[data-verify-gallery],[data-publish]','gallery'],
+    ['[data-diagnostics]','diagnostics'],
+    ['[data-product-desk],[data-desk-match],[data-desk-quote],[data-desk-component]','workdesk'],
+    ['[data-files],[data-zip],[data-open-album]','acquire']
+  ];
   const rules=[
+    ['[data-mutate]','Generate a new intersection of unlocked curatorial dimensions.','Lock dimensions you want to keep. Review the proposed concept, then Curate.'],
+    ['[data-cluster]','Group similar visual fingerprints without deleting originals.','Adjust tolerance and curate again.'],
+    ['[data-validate]','Retrieve topic-interest evidence and compare against verified WideNet records.','Review dated sources; interest is not purchase intent.'],
+    ['[data-preflight]','Check dimensions, image count, source availability and rights.','Correct blocking errors; review warnings before manufacturing.'],
+    ['[data-manufacture]','Render the selected product using the Deliverable Genome.','Choose original or preview mode, check rights and finish the save dialog.'],
+    ['[data-verify-gallery]','Check the exact image checksum through local and public HTTP routes.','Review actual gallery presentation separately.'],
+    ['[data-diagnostics]','Export a local troubleshooting report. Review it before sharing.'],
+    ['[data-product-desk]','Save a product concept and available evidence to the Workdesk for review.'],
+    ['#resume-training,#show-welcome','Resume the exact onboarding lesson you last viewed.'],
+    ['[id^="welcome-"]','Use the onboarding lesson controls to navigate, practice or export instructions.'],
     ['[data-curation] summary','Open this album’s scan and curation tools.','Choose photos in your provider or select the ZIP downloaded from Google Photos. Review the suggestions before keeping originals.'],
     ['[data-curation] [data-rank]','Rank indexed images using your brief, image characteristics and available demand evidence.','Choose the shortlist size, tap Curate, then review the suggested images.'],
     ['[data-curation] [data-publish]','Publish only the selected watermarked proofs to the XXX!NK gallery.','Check the selection and rights, then use your archive credentials. Originals stay in your private iA gallery.'],
@@ -120,11 +140,12 @@
     return ['Use “'+name+'” in '+(document.querySelector('#breadcrumb')?.textContent.split('/').pop().trim()||'this workspace')+'. Close this explanation, turn help off, then tap the control to run it.'];
   }
   function paint(){body.textContent=steps[page];count.textContent=steps.length>1?'Step '+(page+1)+' of '+steps.length:'Control help';back.hidden=page===0;next.hidden=page===steps.length-1;}
-  function explain(e){if(dialog.open)return;const n=label(e);title.textContent=n;steps=guidance(e,n);page=0;paint();dialog.showModal();}
+  const lessonButton=document.createElement('button');lessonButton.type='button';lessonButton.textContent='Open related lesson';dialog.querySelector('.row').append(lessonButton);
+  function explain(e){if(dialog.open)return;const n=label(e);title.textContent=n;steps=guidance(e,n);page=0;const match=lessonRules.find(([sel])=>e.matches(sel)||e.closest(sel));lessonButton.hidden=!match;lessonButton.onclick=()=>{dialog.close();window.openFoundryLesson?.(match[1]);};paint();dialog.showModal();}
   back.onclick=()=>{page--;paint();};next.onclick=()=>{page++;paint();};
   dialog.querySelector('[data-help-close]').onclick=()=>dialog.close();
   function target(evt){
-    if(!enabled||dialog.open||!(evt.target instanceof Element)||toggle.contains(evt.target))return null;
+    if(!enabled||dialog.open||!(evt.target instanceof Element)||toggle.contains(evt.target)||evt.target.closest('#welcome,#resume-training,#show-welcome'))return null;
     const e=evt.target.closest(selector);return e?.matches('label')?e.control||e:e;
   }
   function block(evt){evt.preventDefault();evt.stopImmediatePropagation();}
