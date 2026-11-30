@@ -5,6 +5,7 @@
   const back=dialog.querySelector('[data-help-back]'),next=dialog.querySelector('[data-help-next]');
   const selector='button,a[href],input,select,textarea,summary,label,[role="button"],[contenteditable="true"],[tabindex="0"],[data-desk-refresh-zone]';
   const lessonRules=[
+    ['#takeout-intake button,#takeout-intake input','acquire'],
     ['[data-native-tool="open777Studio"]','foundry'],
     ['[data-native-tool="openSuperpowers"]','automation'],
     ['[data-native-tool="openBookloom"],[data-native-tool="openArchiveBridge"]','bookloom'],
@@ -25,6 +26,8 @@
     ['[data-files],[data-zip],[data-open-album]','acquire']
   ];
   const rules=[
+    ['[data-takeout-link],[data-takeout-files]','Select one or more downloaded Takeout ZIP parts or a regular album ZIP.','Open the ZIPs together so iMAG3 can find all album folders. Keep linked ZIPs on the phone for access to their originals.'],
+    ['[data-import-found]','Import the checked albums into the Album queue.','Photos are indexed locally for curation. Once the scan completes, use the Curate button for the album you want to work with.'],
     ['[data-mutate]','Generate a new intersection of unlocked curatorial dimensions.','Lock dimensions you want to keep. Review the proposed concept, then Curate.'],
     ['[data-cluster]','Group similar visual fingerprints without deleting originals.','Adjust tolerance and curate again.'],
     ['[data-validate]','Retrieve topic-interest evidence and compare against verified WideNet records.','Review dated sources; interest is not purchase intent.'],

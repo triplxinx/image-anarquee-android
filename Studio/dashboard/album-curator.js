@@ -13,10 +13,76 @@ window.AlbumCurator=(()=>{
   async function store(name,mode,fn){const db=await database();return new Promise((resolve,reject)=>{const tx=db.transaction(name,mode),q=fn(tx.objectStore(name));tx.oncomplete=()=>resolve(q.result);tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}
   function persistRow(album,row){const {blob,...data}=row;return store('rows','readwrite',t=>t.put({...data,album:String(album)}));}
   function persistSettings(album,s){return store('settings','readwrite',t=>t.put({album:String(album),brief:s.brief||'',limit:s.limit||12,genome:s.genome,deliverable:s.deliverable,lastError:s.lastError,niche:s.niche,picks:s.picks.map(p=>({key:p.row.key,chosen:p.chosen,score:p.score,reason:p.reason}))}));}
-  async function restore(album,s){if(s.restored)return; if(s.loading)return s.loading;s.loading=(async()=>{const id=String(album),rows=await store('rows','readonly',t=>t.getAll(IDBKeyRange.bound([id,''],[id,'\uffff'])));const cfg=await store('settings','readonly',t=>t.get(id));s.rows=rows.map(row=>({...row,blob:async()=>{throw Error('Reselect the source photo or ZIP to retrieve the original. Saved originals remain available.');}}));s.ids=new Set(rows.map(r=>r.key));s.genome={...CurationGenome.defaults(),...cfg?.genome};s.deliverable={...DeliverableGenome.defaults(),...cfg?.deliverable};s.lastError=cfg?.lastError;s.niche=cfg?.niche;s.brief=cfg?.brief||'';s.limit=cfg?.limit||12;s.picks=(cfg?.picks||[]).map(p=>({...p,row:s.rows.find(r=>r.key===p.key)})).filter(p=>p.row);s.message=rows.length+' photos restored. Reselect source for unsaved originals.';s.restored=true;})();try{await s.loading;}finally{s.loading=null;}}
+  async function hash(blob){
+    const bytes=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+    return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+  }
+  function restoredBlob(row){
+    return async()=>{
+      if(!row.source?.archive)throw Error('Reselect the source photo or ZIP to retrieve the original.');
+      const blob=await AlbumSources.linkedOriginal(row.source);
+      if(await hash(blob)!==row.key)throw Error('The ZIP photo changed. Relink and scan the current archive.');
+      return blob;
+    };
+  }
+  async function restore(album,s){if(s.restored)return; if(s.loading)return s.loading;s.loading=(async()=>{const id=String(album),rows=await store('rows','readonly',t=>t.getAll(IDBKeyRange.bound([id,''],[id,'\uffff'])));const cfg=await store('settings','readonly',t=>t.get(id));s.rows=rows.map(row=>({...row,blob:restoredBlob(row)}));s.ids=new Set(rows.map(r=>r.key));s.genome={...CurationGenome.defaults(),...cfg?.genome};s.deliverable={...DeliverableGenome.defaults(),...cfg?.deliverable};s.lastError=cfg?.lastError;s.niche=cfg?.niche;s.brief=cfg?.brief||'';s.limit=cfg?.limit||12;s.picks=(cfg?.picks||[]).map(p=>({...p,row:s.rows.find(r=>r.key===p.key)})).filter(p=>p.row);s.message=rows.length+' photos restored. Linked Takeout ZIPs can supply originals.';s.restored=true;})();try{await s.loading;}finally{s.loading=null;}}
+  function sourceKey(item){
+    return item.source?.archive?item.source.archive+':'+item.source.offset:null;
+  }
+  async function scanEntries(album,s,entries,report,signal){
+    let added=0,failed=0,dupes=0;
+    const existing=new Map(s.rows.map(row=>[row.key,row]));
+    const linked=new Set(s.rows.map(sourceKey).filter(Boolean));
+    for(const [index,item] of entries.entries()){
+      if(signal?.aborted)break;
+      const reference=sourceKey(item);
+      try{
+        if(reference&&linked.has(reference)){dupes++;continue;}
+        const blob=await item.blob(true),key=item.id||await hash(blob);
+        if(existing.has(key)){
+          const row=existing.get(key);
+          if(item.source?.archive){
+            await persistRow(album,{...row,source:item.source});
+            row.source=item.source;
+            row.blob=restoredBlob(row);
+            linked.add(reference);
+          }else if(!row.source?.archive)row.blob=item.blob;
+          dupes++;continue;
+        }
+        const info=await ArchiveIntake.preview(blob);
+        const width=Number(item.width)||info.width,height=Number(item.height)||info.height;
+        const row={...item,...info,key,width,height,group:info.palette+' '+(width>height*1.15?'landscape':height>width*1.15?'portrait':'square')};
+        await persistRow(album,row);
+        if(item.source?.archive)row.blob=restoredBlob(row);
+        s.rows.push(row);
+        existing.set(key,row);
+        s.ids.add(key);
+        if(reference)linked.add(reference);
+        added++;
+      }catch(error){
+        if(error.name==='QuotaExceededError')throw Error('Device storage is full. Indexed photos were saved. Free some space and retry.');
+        failed++;
+      }finally{if(index%10===0)report('Scanning '+(index+1)+' of '+entries.length+'…');}
+    }
+    return {added,failed,dupes};
+  }
+  function scanSummary(s,{added,failed,dupes}){
+    return s.rows.length+' indexed · '+added+' new · '+dupes+' repeated · '+failed+' unreadable.';
+  }
+  async function importTakeout(album,entries,report,signal){
+    const s=session(album.id);
+    if(s.busy)throw Error('This album is already scanning. Wait for it to finish, then retry.');
+    s.busy=true;
+    try{
+      await restore(album.id,s);
+      const result=await scanEntries(album.id,s,entries,report,signal);
+      s.message=scanSummary(s,result);
+      return result;
+    }finally{s.busy=false;}
+  }
   function controls(a){
     return `<details class="curation" data-curation="${safe(a.id)}"><summary>Scan &amp; curate this album</summary>
-      <p>Open the source album, select authorized photos or add a downloaded ZIP. Scan in multiple batches; thumbnails and shortlist are saved locally. Re-select source photos after restarting to fetch unsaved originals.</p>
+      <p>Open the source album, select authorized photos or add a downloaded ZIP. Scan in multiple batches; thumbnails and shortlist are saved locally. Keep linked Android Takeout ZIPs available for unsaved originals. For other sources, reselect them after restarting.</p>
       <label>Google Photos album link <input type="url" data-album-link placeholder="https://photos.app.goo.gl/…"></label><button type="button" data-open-album>Open album in Google Photos</button><button type="button" data-clear-scan>Clear saved scan</button>
       <fieldset data-fields><label>Scan photos <input type="file" data-files accept="image/*" multiple></label>
       <label>Scan an album ZIP <input type="file" data-zip accept=".zip,application/zip"></label>
@@ -94,7 +160,7 @@ window.AlbumCurator=(()=>{
       function showReceipts(){const box=q('gallery-receipts');box.replaceChildren();for(const {row} of s.picks){const r=row.receipt;if(!r)continue;const line=document.createElement('p');line.textContent=row.name+' — '+(r.written?'Stored':'Not stored')+' · '+(r.localVerified?'Local HTTP verified':'Local HTTP unverified')+' · '+(r.publicVerified?'Public HTTP verified':'Public HTTP unverified')+(r.error?' · '+r.error:'');box.append(line);if(r.publicVerified&&r.path){const link=document.createElement('a');link.href='https://777.xxxink.xyz'+r.path;link.textContent='Open verified image';box.append(link);}}}
       q('verify-gallery').onclick=()=>work(async()=>{if(!android||!window.ArchiveNative?.verify777GalleryReceipt)throw Error('Native receipt verification unavailable. Use the website gallery directly.');let verified=0;for(const {row} of s.picks.filter(p=>p.chosen)){if(!row.receipt?.written)continue;const r=JSON.parse(ArchiveNative.verify777GalleryReceipt(row.receipt.path,row.receipt.hash));Object.assign(row.receipt,r);await persistRow(a.id,row);if(r.publicVerified)verified++;showReceipts();}report(verified+' public image links verified. Gallery presentation still requires visual review.');});
       function update(){
-        q('fields').disabled=s.busy;q('rank').disabled=s.busy||!s.rows.length;
+        q('fields').disabled=s.busy||!s.restored;q('rank').disabled=s.busy||!s.rows.length;
         q('rank').className=s.rows.length?'primary':'quiet';q('review').hidden=!s.picks.length;
         q('save').disabled=q('publish').disabled=q('manufacture').disabled=q('validate').disabled=q('product-desk').disabled=q('verify-gallery').disabled=s.busy;q('message').textContent=s.message;
       }
@@ -116,20 +182,8 @@ window.AlbumCurator=(()=>{
       }
       function mountCurrent(){const current=document.querySelector('#content');if(current)mount(current,albums);}
       async function scan(entries){
-        let failed=0,dupes=0;
-        const previous=s.picks;
-        for(const [index,item] of entries.entries()){
-          try{
-            const blob=await item.blob(true),info=await ArchiveIntake.preview(blob);
-            // File selections can be compared exactly. Remote IDs are stable within this selection.
-            const key=item.id||await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()).then(b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join(''));
-            if(s.ids.has(key)){const existing=s.rows.find(r=>r.key===key);if(existing)existing.blob=item.blob;dupes++;continue;}
-            const width=Number(item.width)||info.width,height=Number(item.height)||info.height;
-            const row={...item,...info,key,width,height,group:info.palette+' '+(width>height*1.15?'landscape':height>width*1.15?'portrait':'square')};await persistRow(a.id,row);s.rows.push(row);s.ids.add(key);
-          }catch{failed++;}
-          finally{if(index%10===0)report('Scanning '+(index+1)+' / '+entries.length+'…');}
-        }
-        report(s.rows.length+' indexed in this album · '+dupes+' repeated · '+failed+' unreadable. Add more photos or tap Curate.');
+        const result=await scanEntries(a.id,s,entries,report);
+        report(scanSummary(s,result));
       }
       q('album-link').value=localStorage.getItem('777-album-link:'+a.id)||a.url||'';
       q('open-album').onclick=()=>{try{const u=new URL(q('album-link').value);if(u.protocol!=='https:'||!['photos.app.goo.gl','photos.google.com'].includes(u.hostname)||u.username||u.password)throw Error('Enter a Google Photos HTTPS album link');localStorage.setItem('777-album-link:'+a.id,u.href);const link=document.createElement('a');link.href=u.href;link.target='_blank';link.rel='noopener';link.click();}catch(e){report(e.message);}};
@@ -154,7 +208,7 @@ window.AlbumCurator=(()=>{
           }finally{q('cancel').hidden=q('picker').hidden=true;}
         });
       }
-      q('rank').onclick=()=>{s.brief=q('brief').value;s.limit=Number(q('limit').value)||12;s.picks=CurationGenome.rank(s.rows,q('brief').value,window.WideNet?.currentDemandTitles?.()||[],Math.max(1,Math.min(60,Number(q('limit').value)||12)),s.genome);
+      q('rank').onclick=()=>{if(s.busy)return;s.brief=q('brief').value;s.limit=Number(q('limit').value)||12;s.picks=CurationGenome.rank(s.rows,q('brief').value,window.WideNet?.currentDemandTitles?.()||[],Math.max(1,Math.min(60,Number(q('limit').value)||12)),s.genome);
         report('Review '+s.picks.length+' suggested photos. Uncheck any you want to leave out.');persistSettings(a.id,s).catch(e=>report(e.message));draw();};
       async function accept(publish){
         const selected=s.picks.filter(p=>p.chosen);
@@ -190,9 +244,9 @@ window.AlbumCurator=(()=>{
         ArchiveIntake.mount(albums);
       }
       q('save').onclick=()=>work(()=>accept(false));q('publish').onclick=()=>work(()=>accept(true));
-      s.busy=true;update();restore(a.id,s).then(()=>{q('brief').value=s.brief;q('limit').value=s.limit;genomeUI();productionUI();showNiche();}).catch(e=>report(e.message)).finally(()=>{s.busy=false;draw();});
+      update();restore(a.id,s).then(()=>{q('brief').value=s.brief;q('limit').value=s.limit;genomeUI();productionUI();showNiche();}).catch(e=>report(e.message)).finally(draw);
     }
   }
   window.addEventListener('pagehide',()=>{for(const s of sessions.values())for(const close of s.cleanup||[])close();});
-  return {controls,mount,rank};
+  return {controls,mount,rank,importTakeout};
 })();

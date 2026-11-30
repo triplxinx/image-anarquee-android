@@ -34,6 +34,7 @@ public final class MainActivity extends Activity {
     private static final String HOME = "https://" + HOST + "/index.html";
     private static final int SELECT = 15;
     private static final int SAVE = 16;
+    private static final int TAKEOUT = 35;
     private static final int CARD_CAPTURE = 31, CARD_IMPORT = 33, CARD_EXPORT = 34;
     private static final long MAX_CATALOG_BYTES = 3L * 1024 * 1024;
     private static final int BATCH = 500;
@@ -75,6 +76,7 @@ public final class MainActivity extends Activity {
         assets.put("/plan.js", "text/javascript");
         assets.put("/album-curator.js", "text/javascript");
         assets.put("/album-sources.js", "text/javascript");
+        assets.put("/takeout.js", "text/javascript");
         assets.put("/intake.js", "text/javascript");
         assets.put("/idle.js", "text/javascript");
         assets.put("/licensing.js", "text/javascript");
@@ -89,6 +91,7 @@ public final class MainActivity extends Activity {
     }
 
     private WebView browser;
+    private TakeoutDocuments takeout;
     private ValueCallback<Uri[]> pendingSelection;
     private final AtomicBoolean wideScouting = new AtomicBoolean();
     private final AtomicBoolean scouting = new AtomicBoolean();
@@ -103,6 +106,7 @@ public final class MainActivity extends Activity {
             pendingView = saved.getString("pendingView");
             pendingBundle = saved.getString("pendingBundle");
         }
+        takeout = new TakeoutDocuments(this);
         browser = new WebView(this);
         browser.setBackgroundColor(0xFF111018);
         browser.getSettings().setJavaScriptEnabled(true);
@@ -155,6 +159,15 @@ public final class MainActivity extends Activity {
                     && "xxxznx.3xink.com".equals(uri.getHost()) && uri.getPort()==-1
                     && "/".equals(uri.getPath()) && "action=upload".equals(uri.getEncodedQuery())) return null;
             String path = uri.getPath();
+            if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && uri.getPort() == -1
+                    && "/takeout-bytes".equals(path) && "GET".equals(request.getMethod()) && !request.isForMainFrame()) {
+                try {
+                    return takeout.read(uri.getQueryParameter("id"), uri.getQueryParameter("offset"), uri.getQueryParameter("length"));
+                } catch (Exception ignored) {
+                    return new WebResourceResponse("text/plain", "UTF-8", 410, "ZIP unavailable",
+                        Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+                }
+            }
             if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && uri.getPort()==-1
                 && "/wide-feed.php".equals(path) && "GET".equals(request.getMethod()) && !request.isForMainFrame()) {
                 return wideFeed.respond(getAssets(), uri);
@@ -254,6 +267,31 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent intent) {
         super.onActivityResult(code, result, intent);
+        if (code == TAKEOUT) {
+            if (result != RESULT_OK || intent == null) return;
+            LinkedHashSet<Uri> selected = new LinkedHashSet<>();
+            ClipData clips = intent.getClipData();
+            if (clips != null) {
+                for (int i = 0; i < clips.getItemCount(); i++) addContent(selected, clips.getItemAt(i).getUri());
+            }
+            addContent(selected, intent.getData());
+            new Thread(() -> {
+                int linked = 0;
+                org.json.JSONArray errors = new org.json.JSONArray();
+                for (Uri uri : selected) {
+                    try { takeout.link(uri); linked++; }
+                    catch (Exception e) { errors.put(e instanceof SecurityException
+                        ? "Android could not keep access to a ZIP. Download it to the phone and select it from Files."
+                        : String.valueOf(e.getMessage())); }
+                }
+                final String info = errors.toString();
+                final int count = linked;
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) browser.evaluateJavascript("window.TakeoutIntake?.filesLinked(" + count + "," + info + ")", null);
+                });
+            }, "takeout-link").start();
+            return;
+        }
         if (code == CARD_CAPTURE || code == CARD_IMPORT) {
             String card=pendingCard, view=pendingView;
             pendingCard=null;pendingView=null;
@@ -401,6 +439,21 @@ public final class MainActivity extends Activity {
 
     private final class ExportBridge {
         @JavascriptInterface public void openSuperpowers() { runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.SuperpowerActivity.class))); }
+
+        @JavascriptInterface public void chooseTakeoutZips() {
+            runOnUiThread(() -> {
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                try { startActivityForResult(picker, TAKEOUT); }
+                catch (ActivityNotFoundException ignored) { notifyUser("Android Files was unavailable."); }
+            });
+        }
+
+        @JavascriptInterface public String linkedTakeoutZips() { return takeout.list(); }
+
+        @JavascriptInterface public void unlinkTakeoutZip(String id) { takeout.unlink(id); }
 
         @JavascriptInterface public void open777Setup() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)

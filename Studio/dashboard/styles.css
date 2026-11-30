@@ -261,3 +261,10 @@ body{background-image:radial-gradient(#454a40 .75px,transparent .95px);backgroun
 .setup-entry h2{margin:0 0 6px}
 .setup-entry p{margin:0 0 10px}
 #resume-training{bottom:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));min-height:44px}
+
+#takeout-intake{margin-bottom:14px;border-color:var(--accent)}
+.takeout-choice{display:flex;gap:8px;align-items:baseline;overflow-wrap:anywhere;padding:7px 0}
+.takeout-choice input[type=checkbox]{width:auto;flex:none;accent-color:var(--accent)}
+.takeout-archive{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.takeout-archive .takeout-choice{flex:1}
+#takeout-intake button{margin-inline-end:6px}

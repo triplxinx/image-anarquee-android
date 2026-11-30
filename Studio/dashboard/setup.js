@@ -19,8 +19,8 @@ window.FoundrySetup=(()=>{
     },
     {
       id:'photos', title:'Photo and album sources',
-      description:native?'Use the Android picker for device photos or an enabled cloud media provider. Use Files and Drive or an album ZIP when your provider is unavailable. A shared album link opens the album in Google Photos.':'Use files or an album ZIP without Google sign-in. For direct selection, enable the Google Photos Picker API in your Google Cloud project and use a web OAuth client authorized for this Studio origin. Save its public client ID here, then select photos from Album intake.',
-      steps:native?['In Album intake, use Choose images, then Photos or Files and Drive.','To use Google Photos in Android’s picker, enable it as the cloud media provider if your device offers that option. In the album’s Scan & curate panel, use the album link, photo selection, or ZIP scan.']:[],
+      description:native?'Use the Android picker for device photos or an enabled cloud media provider. Import whole albums from Google Takeout ZIPs. A shared album link opens the album in Google Photos.':'Use files or an album ZIP without Google sign-in. For direct selection, enable the Google Photos Picker API in your Google Cloud project and use a web OAuth client authorized for this Studio origin. Save its public client ID here, then select photos from Album intake.',
+      steps:['In Google Takeout, select Google Photos and choose the albums you want. Create a ZIP export and download every ZIP part.','In Album intake, add the ZIPs, select the named albums, then import. You can curate as soon as each album is indexed.'],
       status:()=>native?'Choose source in Android’s picker':clientId()?'Client ID saved · test selection in Album intake':'Files and ZIP ready · Google connection optional',
       form:native?null:()=>`<label>Google OAuth web client ID<input name="client" maxlength="200" value="${esc(clientId())}" placeholder="…apps.googleusercontent.com"></label>`,
       save:({client})=>{
@@ -28,7 +28,7 @@ window.FoundrySetup=(()=>{
         if(client&&!/^[\w-]+\.apps\.googleusercontent\.com$/.test(client))throw Error('Enter a Google OAuth web client ID ending in .apps.googleusercontent.com.');
         if(client)localStorage.setItem(storageKey,client);else localStorage.removeItem(storageKey);
       },
-      actions:[{label:'Open Album intake',tab:'albums',selector:'#photo-intake'}],
+      actions:[{label:'Import whole albums',tab:'albums',selector:'#takeout-intake'},{label:'Choose individual photos',tab:'albums',selector:'#photo-intake'}],
       lesson:'acquire'
     },
     {

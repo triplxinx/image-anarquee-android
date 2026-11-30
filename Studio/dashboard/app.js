@@ -177,8 +177,20 @@ function renderLeads(){
     '<details class="card" style="margin-bottom:12px"><summary><b>Add a prospect</b></summary><form id="new-lead" class="formgrid" style="margin-top:12px">'+
     '<label class="field">Prospect<input name="name" required maxlength="100"></label><label class="field">Source URL<input name="url" type="url"></label><label class="field">Album or sample<input name="album" maxlength="100"></label><label class="field">Contact route<input name="contact" maxlength="200"></label><label class="field">Background<textarea name="background" maxlength="2500"></textarea></label><label class="field">Pitch A<textarea name="angleA" maxlength="2500"></textarea></label><label class="field">Pitch B<textarea name="angleB" maxlength="2500"></textarea></label><div><button class="primary">Save new lead</button></div></form></details><div id="lead-results"></div>';
 }
+function takeoutAlbum(source){
+  const match=state.albums.find(album=>album.takeoutKey===source.key)
+    ||state.albums.find(album=>!album.takeoutKey&&String(album.name).trim()===source.name);
+  if(match?.takeoutKey===source.key)return match;
+  const original=state.albums;
+  const album=match?{...match,takeoutKey:source.key}
+    :{id:crypto.randomUUID(),name:source.name.slice(0,100),url:'',rights:'Review needed',notes:'Imported from a local ZIP.',takeoutKey:source.key};
+  state.albums=match?original.map(entry=>entry===match?album:entry):[...original,album];
+  if(saved())return album;
+  state.albums=original;
+  throw Error('The new album could not be saved.');
+}
 function renderAlbums(){
-  return pageIntro('Archive management','Album intake','Add links and notes as you find them. Scan local files to flag byte-identical copies across batches.')+
+  return pageIntro('Archive management','Album intake','Import whole albums from ZIP or choose individual photos.')+window.TakeoutIntake.markup()+
     window.ArchiveIntake.markup+'<div class="layout"><section class="card"><h2>Album queue</h2><form id="album-form" class="formgrid">'+
     '<label class="field">Album name<input name="name" required maxlength="100" placeholder="e.g. Seattle nocturnes"></label>'+
     '<label class="field">Album link<input name="url" type="url" placeholder="https://…"></label>'+
@@ -237,6 +249,7 @@ function render(){
   if(tab==='leads')renderLeadList();
   window.ArchiveIntake.mount(state.albums);
   window.AlbumCurator.mount(view,state.albums);
+  window.TakeoutIntake.mount(view);
   openRequested();
 }
 function download(filename,body,mime){
