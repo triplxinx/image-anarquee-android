@@ -762,7 +762,7 @@ window.WideNet = (() => {
     recheck();
   }
   document.addEventListener('visibilitychange',recheck);
-  return {getBrief:currentBrief,currentDemandTitles:()=>Object.entries(state.ideas).filter(([url,idea])=>verifiedBrief(url)&&market(idea,today())).map(([,idea])=>idea.title),markup,mount,receive,verifiedBrief,ideaFor,directBuy(url){
+  return {async validateCuration(topic,terms){const tokens=new Set(String(terms).toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)||[]);const briefs=state.rows.filter(row=>verifiedBrief(row.url)).map(row=>({row,hits:[...tokens].filter(t=>String(row.title+' '+row.description+' '+row.niche).toLowerCase().includes(t))})).filter(x=>x.hits.length).sort((a,b)=>b.hits.length-a.hits.length).slice(0,12).map(({row,hits})=>({title:row.title,url:row.url,organizer:row.organizer,hits,checked:status(row).proof.checked,competitionMeasured:status(row).proof.measured,competitionCount:status(row).proof.measured?status(row).proof.observed:null,competitionSource:row.competitionSource}));let interest=null,error='';if(topic)try{interest=await getInterest(topic,'en');}catch(e){error=e.message;}return {checked:new Date().toISOString(),briefs,interest,error};},getBrief:currentBrief,currentDemandTitles:()=>Object.entries(state.ideas).filter(([url,idea])=>verifiedBrief(url)&&market(idea,today())).map(([,idea])=>idea.title),markup,mount,receive,verifiedBrief,ideaFor,directBuy(url){
     const row=verifiedBrief(url), idea=ideaFor(url);
     return row&&eligibleIdea(idea,row,today(),evidenceDays())&&recent(today(),idea.buyChecked,evidenceDays())?link(idea.buy):'';
   },eligibleWorkload(url){
