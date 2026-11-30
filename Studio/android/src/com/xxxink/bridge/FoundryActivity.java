@@ -1,4 +1,6 @@
 package com.xxxink.bridge;
+
+import studio.ellis.archivedesk.SafeWindow;
 import android.app.*;
 import android.content.*;
 import android.os.*;
@@ -16,7 +18,7 @@ public final class FoundryActivity extends Activity {
  byte[] read(File f)throws IOException{if(!f.isFile()||f.length()>4194304)throw new IOException("Missing file or exceeds 4 MiB editor limit");return Files.readAllBytes(f.toPath());}
  void atomic(File f,byte[] b)throws IOException{File tmp=File.createTempFile(".foundry-",".tmp",f.getParentFile());try{try(FileOutputStream o=new FileOutputStream(tmp)){o.write(b);o.getFD().sync();}Files.move(tmp.toPath(),f.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{tmp.delete();}}
  @Override public void onCreate(Bundle state){super.onCreate(state);
- LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(12,12,12,12);setContentView(l);info=new TextView(this);l.addView(info);
+ LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(12,12,12,12);SafeWindow.setContent(this, l);info=new TextView(this);l.addView(info);
  try{String p=getSharedPreferences("host",0).getString("root","");if(p.isEmpty())throw new IOException("Open Website Studio and initialize a site first");root=new File(p).getCanonicalFile();if(!root.getPath().startsWith(getFilesDir().getCanonicalPath()+File.separator))throw new IOException("Unsafe website root");
  target=new File(root,"index.html");File privateDir=new File(getFilesDir(),"foundry/"+hash(root.getPath().getBytes(StandardCharsets.UTF_8)).replace('/','_').replace('+','-'));privateDir.mkdirs();draft=new File(privateDir,"draft.html");revisions=new File(privateDir,"revisions");revisions.mkdirs();
  baseline=target.isFile()?hash(read(target)):"absent";File base=new File(privateDir,"base.txt");if(draft.isFile()&&base.isFile())baseline=new String(read(base),StandardCharsets.UTF_8);else{byte[] initial=target.isFile()?read(target):"<!doctype html><html><meta name=viewport content='width=device-width, initial-scale=1'><body><h1>XXX!NK.</h1><a href='/?page=cinema'>Do Not Enter</a></body></html>".getBytes(StandardCharsets.UTF_8);atomic(base,baseline.getBytes(StandardCharsets.UTF_8));atomic(draft,initial);}

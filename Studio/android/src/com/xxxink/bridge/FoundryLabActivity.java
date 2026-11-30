@@ -1,4 +1,6 @@
 package com.xxxink.bridge;
+
+import studio.ellis.archivedesk.SafeWindow;
 import android.app.*;
 import android.os.*;
 import android.content.*;
@@ -15,7 +17,7 @@ public final class FoundryLabActivity extends Activity {
  TextView output; LinearLayout list; Button run; boolean backend; EditText code; Spinner language;
  final Runnable refresh=new Runnable(){public void run(){renderStatus();h.postDelayed(this,700);}};
  android.content.SharedPreferences prefs(){return getSharedPreferences(PREF,0);}
- @Override public void onCreate(Bundle b){super.onCreate(b);backend="backend".equals(getIntent().getStringExtra("mode"));ScrollView sc=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(16,16,16,16);sc.addView(l);setContentView(sc);
+ @Override public void onCreate(Bundle b){super.onCreate(b);backend="backend".equals(getIntent().getStringExtra("mode"));ScrollView sc=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(16,16,16,16);sc.addView(l);SafeWindow.setContent(this, sc);
  TextView title=new TextView(this);title.setText(backend?"777 // Backend Forge":"777 // Automation Circuit Lab");title.setTextSize(24);l.addView(title);
  if(backend){TextView tip=new TextView(this);tip.setText("Private Termux workspace. Only loopback preview ports 8091 and 8092. Never link these ports to Cloudflare. PHP and Node code runs with your Termux permissions; only run code you trust.");l.addView(tip);
  language=new Spinner(this);language.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"PHP","Node.js"}));l.addView(language);code=new EditText(this);code.setGravity(48);code.setTypeface(android.graphics.Typeface.MONOSPACE);code.setMinLines(8);l.addView(code);language.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> p){}public void onItemSelected(android.widget.AdapterView<?> p,android.view.View v,int i,long id){code.setText(prefs().getString("code"+i,i==0?"<?php echo '777 PHP preview';":"require('http').createServer((q,r)=>r.end('777 Node preview')).listen(8092,'127.0.0.1');"));}});

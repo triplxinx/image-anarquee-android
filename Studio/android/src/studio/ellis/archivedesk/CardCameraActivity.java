@@ -131,13 +131,7 @@ public final class CardCameraActivity extends Activity implements TextureView.Su
             .setNegativeButton("Cancel",null).setPositiveButton("Restart",(d,w)->{history=new JSONArray();savedCursor=0;persist();calibrationChanged();}).show());
         FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
         root.addView(bottom,bottomParams);
-        root.setOnApplyWindowInsetsListener((v,in) -> {
-            top.setTranslationY(in.getSystemWindowInsetTop());
-            bottom.setTranslationY(-in.getSystemWindowInsetBottom());
-            preview.setPadding(0,0,0,0);
-            return in;
-        });
-        setContentView(root);
+        SafeWindow.setContent(this, root);
         labels();
     }
 

@@ -126,11 +126,6 @@ public final class RasterActivity extends Activity {
         body.setBackgroundColor(0xff101413);
         body.setPadding(dp(12),dp(8),dp(12),dp(10));
         scroll.addView(body);
-        body.setOnApplyWindowInsetsListener((v,in)->{
-            v.setPadding(dp(12)+in.getSystemWindowInsetLeft(),dp(8)+in.getSystemWindowInsetTop(),
-                dp(12)+in.getSystemWindowInsetRight(),dp(10)+in.getSystemWindowInsetBottom());
-            return in;
-        });
         text(body,"ACIDBATH   /   RASTER DESK",21);
         text(body,"Drag green corners to crop the derivative. The original stays intact.",13);
         cropper=new Crop(); body.addView(cropper,new LinearLayout.LayoutParams(-1,dp(270)));
@@ -157,7 +152,7 @@ public final class RasterActivity extends Activity {
         autoTune.setOnClickListener(v->suggest());body.addView(autoTune);
         stats=text(body,"Reading original…",13);
         save=new Button(this);save.setText("Export raster");save.setOnClickListener(v -> chooseDestination());body.addView(save);
-        setContentView(scroll);
+        SafeWindow.setContent(this, scroll);
         profile.setOnItemSelectedListener(new Selection(() -> {
             double[] row=DEFAULTS[profile.getSelectedItemPosition()];
             width.setText(String.valueOf(row[0]));height.setText(String.valueOf(row[1]));ppi.setText(String.valueOf((int)row[2]));

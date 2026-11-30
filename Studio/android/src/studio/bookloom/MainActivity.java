@@ -1,5 +1,7 @@
 package studio.bookloom;
 
+import studio.ellis.archivedesk.SafeWindow;
+
 import android.app.*;
 import android.content.*;
 import android.graphics.*;
@@ -234,13 +236,7 @@ public class MainActivity extends Activity {
     root = col();
     if(StudioSkin.active(this))root.setBackground(StudioSkin.backdrop(this));else root.setBackgroundColor(bg);
     root.setPadding(side, 0, side, 0);
-    setContentView(root);
-    root.setOnApplyWindowInsetsListener(
-        (v, insets) -> {
-          v.setPadding(
-              side + insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), side + insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-          return insets;
-        });
+    SafeWindow.setContent(this, root);
     LinearLayout header = row();
     if(StudioSkin.active(this))header.addView(StudioSkin.emblem(this),new LinearLayout.LayoutParams(dp(36),dp(36)));
     TextView h = heading(title);

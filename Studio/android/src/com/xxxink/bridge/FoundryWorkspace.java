@@ -1,4 +1,6 @@
 package com.xxxink.bridge;
+
+import studio.ellis.archivedesk.SafeWindow;
 import android.app.*;
 import android.content.*;
 import android.os.*;
@@ -9,7 +11,7 @@ public final class FoundryWorkspace extends Activity {
  TextView status;
  static final String HOME="$HOME/.local/share/777-foundry-workspace";
  static final int LIMIT=256*1024;
- public void onCreate(Bundle b){super.onCreate(b);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(20,20,20,20);setContentView(l);status=new TextView(this);status.setText("Private Android ↔ Termux workspace. Small source and data files only. No public publication.");l.addView(status);
+ public void onCreate(Bundle b){super.onCreate(b);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(20,20,20,20);SafeWindow.setContent(this, l);status=new TextView(this);status.setText("Private Android ↔ Termux workspace. Small source and data files only. No public publication.");l.addView(status);
  button(l,"Large-file shared workspace",()->startActivity(new Intent(this,FoundryShared.class)));button(l,"Import file to workspace",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,91);});
  button(l,"List Termux workspace",()->TermuxBridge.run(this,"mkdir -p \""+HOME+"\"; ls -lah \""+HOME+"\""));
  button(l,"Export Termux file",()->{EditText e=new EditText(this);e.setHint("Filename");new AlertDialog.Builder(this).setTitle("Read workspace file").setView(e).setNegativeButton("Cancel",null).setPositiveButton("Read",(d,w)->{String n=e.getText().toString();if(valid(n))TermuxBridge.run(this,"cd \""+HOME+"\" && test -f "+n+" && test ! -L "+n+" && test $(wc -c < "+n+") -le 16384 && base64 -w0 "+n);else status.setText("Invalid filename");}).show();});

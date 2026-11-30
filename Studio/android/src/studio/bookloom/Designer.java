@@ -1,5 +1,7 @@
 package studio.bookloom;
 
+import studio.ellis.archivedesk.SafeWindow;
+
 import android.app.*;
 import android.content.*;
 import android.database.Cursor;
@@ -1150,7 +1152,7 @@ public final class Designer {
           }
         });
     frame.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
-    full.setContentView(frame);
+    full.setContentView(SafeWindow.frame(full.getWindow(), frame));
     full.show();
     full.getWindow().setLayout(-1, -1);
   }

@@ -10,7 +10,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.util.Base64InputStream;
-import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -115,14 +114,7 @@ public final class MainActivity extends Activity {
         browser.setWebViewClient(new DashboardClient());
         browser.setWebChromeClient(new PickFilesClient());
         browser.addJavascriptInterface(new ExportBridge(), "ArchiveNative");
-        if (Build.VERSION.SDK_INT >= 35) {
-            browser.setOnApplyWindowInsetsListener((view, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
-            });
-        }
-        setContentView(browser);
+        SafeWindow.setContent(this, browser);
         if (saved == null || browser.restoreState(saved) == null) browser.loadUrl(HOME);
     }
 

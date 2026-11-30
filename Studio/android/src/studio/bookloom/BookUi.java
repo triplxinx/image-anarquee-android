@@ -1,5 +1,7 @@
 package studio.bookloom;
 
+import studio.ellis.archivedesk.SafeWindow;
+
 import android.app.*;
 import android.graphics.*;
 import android.graphics.pdf.PdfDocument;
@@ -148,16 +150,7 @@ public final class BookUi {
     a.wordState = null;
     a.root = a.col();
     a.root.setBackgroundColor(a.bg);
-    a.setContentView(a.root);
-    a.root.setOnApplyWindowInsetsListener(
-        (v, insets) -> {
-          v.setPadding(
-              insets.getSystemWindowInsetLeft(),
-              insets.getSystemWindowInsetTop(),
-              insets.getSystemWindowInsetRight(),
-              insets.getSystemWindowInsetBottom());
-          return insets;
-        });
+    SafeWindow.setContent(a, a.root);
     a.buttons(
         a.root,
         new String[] {"Back to writing", "Jump", "Settings"},

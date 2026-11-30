@@ -19,7 +19,6 @@ import android.os.Looper;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -75,14 +74,7 @@ public final class PhoneHostActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(18), dp(12), dp(18), dp(20));
         scroll.addView(page);
-        if (Build.VERSION.SDK_INT >= 35) {
-            scroll.setOnApplyWindowInsetsListener((view, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
-            });
-        }
-        setContentView(scroll);
+        SafeWindow.setContent(this, scroll);
         heading("XXX!NK.  /  HOST WEBSITE");
         body("Serve your licensing previews from iMAG3. Your offer editor and request inbox stay in the app.");
         status = body(PhoneHostService.status);

@@ -1,4 +1,6 @@
 package com.xxxink.bridge;
+
+import studio.ellis.archivedesk.SafeWindow;
 import android.app.Activity;
 import android.os.Bundle;
 import android.widget.*;
@@ -15,7 +17,7 @@ public class MainActivity extends Activity {
  Button start=new Button(this); start.setText("Start local hosting"); l.addView(start); start.setOnClickListener(v->start());
  Button stop=new Button(this); stop.setText("Stop"); l.addView(stop); stop.setOnClickListener(v->{if(server!=null)server.stop();server=null;status.setText("Offline");});
  Button add=new Button(this);add.setText("Publish selected file locally");l.addView(add);add.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});
- Button open=new Button(this);open.setText("Open website");l.addView(open);open.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:8080/"))));setContentView(l);}
+ Button open=new Button(this);open.setText("Open website");l.addView(open);open.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:8080/"))));SafeWindow.setContent(this, l);}
  void start(){if(server!=null)return;try{server=new NanoHTTPD("127.0.0.1",8080){public Response serve(IHTTPSession s){
  if(s.getMethod()!=Method.GET)return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED,"text/plain","GET only");
  String path=s.getUri(); if(path.equals("/")){StringBuilder h=new StringBuilder("<meta name=viewport content='width=device-width'><h1>XXX!NK local archive</h1>");File[] fs=root.listFiles();if(fs!=null)for(File f:fs)if(f.isFile())h.append("<p><a href='/media/").append(f.getName()).append("'>").append(f.getName()).append("</a>");return newFixedLengthResponse(h.toString());}

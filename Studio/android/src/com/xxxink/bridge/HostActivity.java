@@ -1,4 +1,6 @@
 package com.xxxink.bridge;
+
+import studio.ellis.archivedesk.SafeWindow;
 import android.app.*;
 import android.content.*;
 import android.os.*;
@@ -9,7 +11,7 @@ import java.util.zip.*;
 public class HostActivity extends Activity {
  public static final String PICK_FOR_PUBLICATION = "com.xxxink.bridge.PICK_FOR_PUBLICATION";
  TextView status; android.webkit.WebView preview; String uploadFolder="galleries"; boolean busy=false;
- public void onCreate(Bundle b){super.onCreate(b);if(b!=null)uploadFolder=b.getString("upload_folder"); LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,24,24,24);setContentView(l);
+ public void onCreate(Bundle b){super.onCreate(b);if(b!=null)uploadFolder=b.getString("upload_folder"); LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,24,24,24);SafeWindow.setContent(this, l);
  l.setBackgroundColor(0xff111115); status=new TextView(this);status.setTextColor(0xffeeeeee);status.setText("XXX!NK Pocket Host\nUse the built-in site or import a Webspace ZIP. Local origin: http://127.0.0.1:8087. Public HTTPS requires a separate tunnel.");l.addView(status);
  preview=new android.webkit.WebView(this);preview.setWebViewClient(new android.webkit.WebViewClient(){public boolean shouldOverrideUrlLoading(android.webkit.WebView v,android.webkit.WebResourceRequest q){android.net.Uri u=q.getUrl();return !"http".equals(u.getScheme())||!"127.0.0.1".equals(u.getHost())||u.getPort()!=8087;}});preview.getSettings().setJavaScriptEnabled(true);preview.getSettings().setDomStorageEnabled(true);preview.getSettings().setAllowFileAccess(false);preview.getSettings().setAllowContentAccess(false);l.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
  LinearLayout bar=new LinearLayout(this);android.widget.HorizontalScrollView nav=new android.widget.HorizontalScrollView(this);nav.addView(bar);l.addView(nav);button(bar,"Website",()->refresh());button(bar,"Visual edit",()->VisualEditor.open(this));button(bar,"Digital Foundry",()->startActivity(new Intent(this,FoundryActivity.class)));button(bar,"Files",()->files(root()));button(bar,"Galleries",()->chooseGallery());button(bar,"Large files",()->largeFiles());button(bar,"Widgets",()->WidgetRegistry.show(this));button(bar,"Link folder",()->PublishQueue.choose(this));button(bar,"Queue folder",()->PublishQueue.stage(this));button(bar,"Publish queue",()->PublishQueue.publish(this));button(bar,"Print",()->printPage());button(bar,"Mini preview",()->miniPreview());

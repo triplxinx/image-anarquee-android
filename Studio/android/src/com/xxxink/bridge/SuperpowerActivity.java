@@ -1,5 +1,7 @@
 package com.xxxink.bridge;
 
+import studio.ellis.archivedesk.SafeWindow;
+
 import android.app.*;
 import android.content.*;
 import android.os.*;
@@ -25,7 +27,7 @@ public final class SuperpowerActivity extends Activity {
  TextView output; Button install,check;
  final Runnable refresh=new Runnable(){public void run(){render();handler.postDelayed(this,800);}};
  @Override public void onCreate(Bundle b){super.onCreate(b);
- ScrollView sc=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(20,20,20,20);sc.addView(l);setContentView(sc);
+ ScrollView sc=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(20,20,20,20);sc.addView(l);SafeWindow.setContent(this, sc);
  TextView title=new TextView(this);title.setText("777 // Termux Superpower Manager");title.setTextSize(24);title.setTypeface(null,Typeface.BOLD);l.addView(title);
  TextView intro=new TextView(this);intro.setText("Choose capability packs, check actual executables, then install selected dependencies. No automatic upgrades or removal. Tools stay in Termux; selecting a pack does not grant cloud account access.");l.addView(intro);
  for(int i=0;i<PACKS.length;i++){final int n=i;CheckBox c=new CheckBox(this);picks[i]=c;c.setText(PACKS[i][0]);c.setChecked(getSharedPreferences(PREF,0).getBoolean("selected"+i,i<7));c.setOnCheckedChangeListener((v,on)->getSharedPreferences(PREF,0).edit().putBoolean("selected"+n,on).apply());l.addView(c);

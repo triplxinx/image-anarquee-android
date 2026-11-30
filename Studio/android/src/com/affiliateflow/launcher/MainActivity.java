@@ -1,5 +1,7 @@
 package com.affiliateflow.launcher;
 
+import studio.ellis.archivedesk.SafeWindow;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -17,7 +19,6 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
@@ -201,16 +202,6 @@ public final class MainActivity extends Activity {
         generation++;
         LinearLayout root = column();
         root.setBackgroundColor(PAPER);
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets edges = insets.getInsets(WindowInsets.Type.systemBars() |
-                    WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(edges.left, edges.top, edges.right, edges.bottom);
-            } else {
-                view.setPadding(0, insets.getSystemWindowInsetTop(), 0, insets.getSystemWindowInsetBottom());
-            }
-            return insets;
-        });
         TextView brand = label(BuildConfig.APP_LABEL, 23, INK, true);
         brand.setPadding(dp(20), dp(12), dp(16), dp(8));
         LinearLayout headingBar = new LinearLayout(this);
@@ -262,8 +253,7 @@ public final class MainActivity extends Activity {
         screen.setPadding(dp(18), dp(8), dp(18), dp(24));
         scroll.addView(screen);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root);
-        root.requestApplyInsets();
+        SafeWindow.setContent(this, root);
         View selected = null;
         for (int i = 0; i < routes.length; i++) if (routes[i].equals(title)) selected = navItems.getChildAt(i);
         if (selected != null) {

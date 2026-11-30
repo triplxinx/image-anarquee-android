@@ -1,4 +1,6 @@
 package com.xxxink.bridge;
+
+import studio.ellis.archivedesk.SafeWindow;
 import android.app.*;
 import android.content.*;
 import android.os.*;
@@ -9,7 +11,7 @@ import java.io.*;
 public final class FoundryShared extends Activity {
  static final String PREF="foundry-shared";
  TextView status;
- public void onCreate(Bundle b){super.onCreate(b);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(20,20,20,20);setContentView(l);status=new TextView(this);l.addView(status);showState();
+ public void onCreate(Bundle b){super.onCreate(b);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(20,20,20,20);SafeWindow.setContent(this, l);status=new TextView(this);l.addView(status);showState();
  button(l,"Link shared folder",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,101);});
  button(l,"Queue file into shared folder",()->{if(tree()==null){status.setText("Link folder first");return;}Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,102);});
  button(l,"Retry / resume queued transfers",()->FoundryTransfer.schedule(this));
