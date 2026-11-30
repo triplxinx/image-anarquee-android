@@ -496,3 +496,9 @@ window.receiveAffiliateChoice();
 
 window.syncBackgroundScout=()=>{const native=window.ArchiveNative;if(!native?.backgroundScoutResult)return;try{const raw=native.backgroundScoutResult();if(raw&&raw!==window.lastBackgroundScout){window.acceptPublicLeadRefresh(JSON.parse(raw));window.lastBackgroundScout=raw;}const target=JSON.parse(native.takeScoutTarget());if(target!==null){location.hash='workdesk';render();if(target)window.ArchiveWorkdesk.openSource(target);}}catch(e){console.warn('Scout sync',e);}};
 window.syncBackgroundScout();
+
+const websiteStudio = document.getElementById('open-website-studio');
+if (websiteStudio && window.ArchiveNative?.openWebsiteStudio) {
+  websiteStudio.hidden = false;
+  websiteStudio.addEventListener('click', () => window.ArchiveNative.openWebsiteStudio());
+}

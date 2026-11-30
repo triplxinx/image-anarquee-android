@@ -7,6 +7,8 @@ import java.io.*;
 import java.util.zip.*;
 
 public class HostActivity extends Activity {
+ static final String TOGGLE_HOSTING = "com.xxxink.bridge.TOGGLE_HOSTING";
+ private static final int REQUEST_TUNNEL = 78;
  public static final String PICK_FOR_PUBLICATION = "com.xxxink.bridge.PICK_FOR_PUBLICATION";
  TextView status; android.webkit.WebView preview; String uploadFolder="galleries"; boolean busy=false;
  public void onCreate(Bundle b){super.onCreate(b);if(b!=null)uploadFolder=b.getString("upload_folder"); LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,24,24,24);setContentView(l);
@@ -16,11 +18,11 @@ public class HostActivity extends Activity {
  LinearLayout tools=new LinearLayout(this);android.widget.HorizontalScrollView controls=new android.widget.HorizontalScrollView(this);controls.addView(tools);l.addView(controls);
  button(tools,"Import Webspace ZIP",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});
  button(tools,"Start",()->startHost());button(tools,"777 Hosting",()->hostingPanel());button(tools,"Terminal",()->startActivity(new Intent(this,TerminalActivity.class)));
- button(tools,"Stop",()->{stopService(new Intent(this,HostService.class));status.setText("Hosting stopped");});
+ button(tools,"Stop",this::stopHosting);
  
  button(tools,"?",()->new AlertDialog.Builder(this).setMessage("Only imported public website files are served. PHP is not executed. Keep the phone online. A separate authenticated tunnel must connect your domain to port 8080.").setPositiveButton("OK",null).show());
  if(root()==null)initializeDefaultSite();
- if(getIntent().getBooleanExtra("widget_toggle",false)){getIntent().removeExtra("widget_toggle");toggleHosting();}else if(root()!=null)startHost();
+ if(!handleToggle(getIntent()) && HostService.running) refresh();
  if(b==null){
   handleShare(getIntent());
   if(getIntent().getBooleanExtra(PICK_FOR_PUBLICATION,false)){
@@ -36,15 +38,72 @@ public class HostActivity extends Activity {
   super.onSaveInstanceState(out);
  }
  void handleShare(Intent incoming){if(incoming==null||(!Intent.ACTION_SEND.equals(incoming.getAction())&&!Intent.ACTION_SEND_MULTIPLE.equals(incoming.getAction())))return;if(root()==null){status.setText("Import your Webspace ZIP first, then share again.");return;}if(busy){status.setText("Another import is active. Please share again when finished.");return;}java.util.ArrayList<android.net.Uri> list=new java.util.ArrayList<>();if(Intent.ACTION_SEND_MULTIPLE.equals(incoming.getAction())){java.util.ArrayList<android.net.Uri> items=incoming.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(items!=null)list.addAll(items);}else{android.net.Uri u=incoming.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null)list.add(u);}if(list.isEmpty()&&incoming.getClipData()!=null)for(int i=0;i<incoming.getClipData().getItemCount();i++){android.net.Uri u=incoming.getClipData().getItemAt(i).getUri();if(u!=null)list.add(u);}list.removeIf(u->u==null||!"content".equals(u.getScheme()));if(list.isEmpty()){status.setText("No supported shared files.");return;}Intent data=new Intent();android.content.ClipData clip=android.content.ClipData.newRawUri("Shared media",list.get(0));for(int i=1;i<list.size();i++)clip.addItem(new android.content.ClipData.Item(list.get(i)));data.setClipData(clip);String[] dirs={"galleries","images","videos","documents","writings","audio"};new AlertDialog.Builder(this).setTitle("Choose public gallery for "+list.size()+" shared files").setItems(dirs,(d,i)->{uploadFolder=dirs[i];new AlertDialog.Builder(this).setTitle("Publish shared files?").setMessage("These files will be publicly accessible when your website is online. Confirm you have permission to publish them.").setNegativeButton("Cancel",null).setPositiveButton("Publish",(x,y)->upload(data)).show();}).setNegativeButton("Cancel",null).show();}
- @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handleShare(i);}
- void toggleHosting(){if(HostService.running){stopService(new Intent(this,HostService.class));TermuxBridge.run(this,TermuxBridge.STOP);status.setText("Stopping local server and dedicated tunnel");}else if(root()!=null){if(!TermuxBridge.permitted(this)){status.setText("Grant Termux permission and tap again");return;}startHost();TermuxBridge.run(this,TermuxBridge.START);}else status.setText("Import website first");}
- void hostingPanel(){String[] options={"Start local server + tunnel","Stop local server + tunnel","Check Termux dependencies","Open command console","Open public website"};new AlertDialog.Builder(this).setTitle("777.xxxink.xyz").setItems(options,(d,i)->{if(i==0){if(root()!=null&&TermuxBridge.permitted(this)){startHost();TermuxBridge.run(this,TermuxBridge.START);}}else if(i==1){stopService(new Intent(this,HostService.class));TermuxBridge.run(this,TermuxBridge.STOP);}else if(i==2)TermuxBridge.run(this,TermuxBridge.CHECK);else if(i==3)startActivity(new Intent(this,TerminalActivity.class));else startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://777.xxxink.xyz")));}).show();}
+ @Override protected void onNewIntent(Intent intent){
+  super.onNewIntent(intent);
+  setIntent(intent);
+  if(!handleToggle(intent)) handleShare(intent);
+ }
+
+ private boolean handleToggle(Intent intent) {
+  if(!TOGGLE_HOSTING.equals(intent.getAction())) return false;
+  intent.setAction(null);
+  if(HostService.running) stopHosting();
+  else startWithTunnel();
+  return true;
+ }
+
+ private void startWithTunnel() {
+  if(root()==null){status.setText("Initialize or import a website first.");return;}
+  if(!HostService.running) startHost();
+  if(!TermuxBridge.isInstalled(this)){
+   status.setText("Local hosting requested. Install Termux to control the public tunnel.");
+  }else if(TermuxBridge.hasPermission(this)){
+   startTunnel();
+  }else{
+   status.setText("Local hosting requested. Grant Termux permission to start the public tunnel.");
+   requestPermissions(new String[]{TermuxBridge.PERMISSION}, REQUEST_TUNNEL);
+  }
+ }
+
+ private void startTunnel() {
+  TermuxBridge.task(this,"start");
+  status.setText("Public tunnel start requested. Check the terminal result and open the public site to verify.");
+ }
+
+ private void stopHosting() {
+  stopService(new Intent(this,HostService.class));
+  if(TermuxBridge.hasPermission(this)){
+   TermuxBridge.task(this,"stop");
+   status.setText("Local stop and dedicated tunnel stop requested.");
+  }else status.setText("Local stop requested. Any tunnel started separately in Termux is still controlled there.");
+ }
+
+ @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+  super.onRequestPermissionsResult(request,permissions,results);
+  if(request!=REQUEST_TUNNEL)return;
+  if(results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED) startTunnel();
+  else status.setText("Termux permission declined. Local hosting can still run.");
+ }
+
+ void hostingPanel(){
+  String[] options={"Start local server + tunnel","Stop local server + tunnel","Check Termux dependencies","Open command console","Open public website"};
+  new AlertDialog.Builder(this).setTitle(TermuxBridge.DOMAIN).setItems(options,(dialog,choice)->{
+   switch(choice){
+    case 0: startWithTunnel(); break;
+    case 1: stopHosting(); break;
+    case 2: TermuxBridge.task(this,"check"); break;
+    case 3: startActivity(new Intent(this,TerminalActivity.class)); break;
+    case 4: startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://"+TermuxBridge.DOMAIN))); break;
+    default: break;
+   }
+  }).show();
+ }
  void largeFiles(){if(root()==null){status.setText("Import website first");return;}boolean enabled=getSharedPreferences("host",0).getBoolean("public_large_files",false);new AlertDialog.Builder(this).setTitle("Large-file library").setItems(new String[]{"Import public file","Open file library",enabled?"Disable file delivery":"Enable file delivery"},(d,i)->{if(i==0){Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);pick.setType("*/*");pick.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(pick,42);}else if(i==1)preview.loadUrl("http://127.0.0.1:8080/files/");else if(enabled)getSharedPreferences("host",0).edit().putBoolean("public_large_files",false).apply();else new AlertDialog.Builder(this).setTitle("Enable public downloads?").setMessage("Files are public when your tunnel runs. Verify delivery provider terms and bandwidth before enabling. Do not publish confidential files.").setNegativeButton("Cancel",null).setPositiveButton("Enable",(x,y)->getSharedPreferences("host",0).edit().putBoolean("public_large_files",true).apply()).show();}).show();}
  void importLarge(Intent data){if(busy||root()==null||data.getData()==null)return;android.net.Uri u=data.getData();File base=root();new AlertDialog.Builder(this).setTitle("Copy into public file library?").setMessage("The file becomes public if large-file delivery is enabled. Ensure publication rights and enough storage for the full copy.").setNegativeButton("Cancel",null).setPositiveButton("Copy",(x,y)->{busy=true;new Thread(()->{File tmp=null;try{String name=null;try(android.database.Cursor c=getContentResolver().query(u,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}if(!LargeFiles.allowed(name))throw new IOException("Unsupported file type");File dir=new File(base,"files");dir.mkdirs();File target=new File(dir,name);if(target.exists())throw new IOException("Filename already exists");tmp=File.createTempFile(".copy-",".tmp",dir);try(InputStream in=getContentResolver().openInputStream(u);OutputStream out=new FileOutputStream(tmp)){byte[] b=new byte[262144];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}if(!tmp.renameTo(target))throw new IOException("Cannot publish file");runOnUiThread(()->{busy=false;status.setText("File library import complete");});}catch(Exception e){runOnUiThread(()->{busy=false;status.setText("Import failed: "+e.getMessage());});}finally{if(tmp!=null)tmp.delete();}}).start();}).show();}
  void printPage(){if(root()==null)return;android.print.PrintManager manager=(android.print.PrintManager)getSystemService(PRINT_SERVICE);manager.print("XXXINK website",preview.createPrintDocumentAdapter("XXXINK website"),new android.print.PrintAttributes.Builder().build());}
  void miniPreview(){if(!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){status.setText("Picture-in-picture unavailable on this device");return;}try{enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(9,16)).build());}catch(Exception e){status.setText("Mini preview unavailable: "+e.getMessage());}}
  @Override public void onPictureInPictureModeChanged(boolean active,android.content.res.Configuration c){super.onPictureInPictureModeChanged(active,c);android.view.ViewGroup parent=(android.view.ViewGroup)preview.getParent();for(int i=0;i<parent.getChildCount();i++){android.view.View v=parent.getChildAt(i);if(v!=preview)v.setVisibility(active?android.view.View.GONE:android.view.View.VISIBLE);}}
- void sharePublished(File f){try{android.net.Uri u=PublishedProvider.uri(root(),f);String type=getContentResolver().getType(u);if(type==null)throw new IOException("Not published media");Intent i=new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM,u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);i.setClipData(ClipData.newRawUri(f.getName(),u));startActivity(Intent.createChooser(i,"Share published asset"));}catch(Exception e){status.setText("Share unavailable: "+e.getMessage());}}
+ void sharePublished(File f){try{android.net.Uri u=PublishedProvider.uri(this,root(),f);String type=getContentResolver().getType(u);if(type==null)throw new IOException("Not published media");Intent i=new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM,u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);i.setClipData(ClipData.newRawUri(f.getName(),u));startActivity(Intent.createChooser(i,"Share published asset"));}catch(Exception e){status.setText("Share unavailable: "+e.getMessage());}}
  void initializeDefaultSite(){
   File site=new File(getFilesDir(),"xxxink-public");
   try{
@@ -58,7 +117,7 @@ public class HostActivity extends Activity {
  }
  File root(){String p=getSharedPreferences("host",0).getString("root","");return p.isEmpty()?null:new File(p);}
  void refresh(){preview.loadUrl("http://127.0.0.1:8080/");}
- void startHost(){if(root()==null){status.setText("Import your public Webspace ZIP first.");return;}startForegroundService(new Intent(this,HostService.class));status.setText("Local hosting requested • public tunnel not connected");preview.postDelayed(()->refresh(),900);}
+ void startHost(){if(root()==null){status.setText("Import your public Webspace ZIP first.");return;}startForegroundService(new Intent(this,HostService.class));status.setText("Local hosting requested.");preview.postDelayed(()->refresh(),900);}
  void chooseGallery(){String[] dirs={"galleries","images","videos","documents","writings","audio"};new AlertDialog.Builder(this).setTitle("Publish files directly to…").setItems(dirs,(d,i)->{uploadFolder=dirs[i];pickMedia();}).show();}
  void pickMedia(){if(root()==null){status.setText("Import website first");return;}Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,3);}
  void files(File folder){if(folder==null){status.setText("Import website first");return;}File[] children=folder.listFiles();if(children==null)children=new File[0];java.util.Arrays.sort(children,(a,b)->a.getName().compareToIgnoreCase(b.getName()));final File[] items=children;String[] names=new String[items.length];for(int i=0;i<items.length;i++)names[i]=(items[i].isDirectory()?"📁 ":"")+items[i].getName();new AlertDialog.Builder(this).setTitle(folder.getName()).setItems(names,(d,i)->{if(items[i].isDirectory())files(items[i]);else new AlertDialog.Builder(this).setTitle(items[i].getName()).setItems(new String[]{"Open / edit","Share published asset"},(x,y)->{if(y==0)edit(items[i]);else sharePublished(items[i]);}).show();}).setNeutralButton("Upload here",(d,w)->{try{uploadFolder=folder.getCanonicalPath().substring(root().getCanonicalPath().length()).replaceFirst("^/+","");pickMedia();}catch(Exception ignored){}}).setNegativeButton("Close",null).show();}
