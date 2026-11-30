@@ -305,44 +305,46 @@ window.addEventListener('hashchange',()=>{window.scrollTo(0,0);render();});
 document.querySelector('#export').addEventListener('click',backup);
 
 const welcome = document.querySelector('#welcome');
-const welcomeKey = 'archive-launch-desk.tour.2';
-const tour = [
-  {title:'Compose an image',description:'Open Authoring Studio, choose a photo or artwork, and pick a format. Try three layout directions, then export a screen image, a print PDF, or a licensing proof.',tab:'studio',action:'Open Authoring Studio'},
-  {title:'Start with one design',description:'Open XXXINK merch, search for a shirt you know, and tap its name. You can change its title or try a price. Save listing draft keeps your work on this device.',tab:'merch',action:'Try the merch studio'},
-  {title:'Find someone to pitch',description:'For your clothing, open Affiliates and choose a product and an audience. For paid creative jobs, open Workdesk and tap Refresh leads.',tab:'affiliates',action:'Explore Affiliates'},
-  {title:'Make a first draft',description:'Open Opportunity desk. Discover finds briefs, Track leads keeps your follow-ups, and Draft & deliver opens the work. Review the source, then choose Fill pitch. Read and edit the draft before you share it.',tab:'workdesk',action:'Try Workdesk'},
-  {title:'Scan a trading card',description:'Open Trading cards and tap New card. Scan the front, back and edges, or import photos. Card scout checks buying routes and carries a draft into Workdesk.',tab:'cards',action:'Open trading cards'},
-  {title:'Ask about any control',description:'Tap (?) to turn on help. While it shows (!), tap a control to read its instructions. Close the explanation to explore another control. Tap (!) when you want to use the app normally. Replay this tour from Quick tour.',tab:'launch',action:'Open the launch plan'}
-];
-let tourStep = 0;
-function showTourStep() {
-  const {title,description,tab,action} = tour[tourStep];
-  document.querySelector('#welcome-title').textContent = (tourStep+1)+' of '+tour.length+' · '+title;
-  document.querySelector('#welcome-description').textContent = description;
-  const link = document.querySelector('#welcome-action');
-  link.href = '#' + tab;
-  link.textContent = action;
-  document.querySelector('#welcome-back').hidden = tourStep === 0;
-  document.querySelector('#welcome-next').textContent = tourStep === tour.length - 1 ? 'Finish' : 'Continue';
+const welcomeKey='777.onboarding.v1';
+const tour=window.FoundryLessons;
+let training={current:tour[0].id,completed:{},seen:false,examples:false};
+try{const old=JSON.parse(localStorage.getItem(welcomeKey)||'null');if(old&&typeof old==='object')training={...training,...old,completed:old.completed||{}};}catch{}
+let tourStep=Math.max(0,tour.findIndex(x=>x.id===training.current));
+const persistTraining=()=>{try{localStorage.setItem(welcomeKey,JSON.stringify(training));}catch{}};
+const lessonDone=x=>training.completed[x.id]===x.rev;
+function showTourStep(){
+ const lesson=tour[tourStep];training.current=lesson.id;persistTraining();
+ document.querySelector('#welcome-title').textContent=lesson.title;
+ document.querySelector('#welcome-description').textContent=lesson.why;
+ const steps=document.querySelector('#welcome-steps');steps.replaceChildren();for(const text of lesson.steps){const li=document.createElement('li');li.textContent=text;steps.append(li);}
+ const flow=document.querySelector('#welcome-flow');flow.replaceChildren();for(const text of lesson.flow){const span=document.createElement('span');span.textContent=text;flow.append(span);}
+ const example=document.querySelector('#welcome-example');example.textContent=lesson.example;
+ document.querySelector('#welcome-examples').open=training.examples;
+ const select=document.querySelector('#welcome-lessons');select.replaceChildren();for(const [i,l] of tour.entries())select.add(new Option((lessonDone(l)?'✓ ':training.completed[l.id]?'UPDATED · ':'')+l.title,String(i)));select.value=String(tourStep);
+ document.querySelector('#welcome-progress').textContent=tour.filter(lessonDone).length+' / '+tour.length+' completed · lesson '+(tourStep+1);
+ document.querySelector('#welcome-action').href='#'+lesson.tab;
+ document.querySelector('#welcome-action').textContent='Try in '+(names[lesson.tab]||'workspace')+' →';
+ document.querySelector('#welcome-back').hidden=tourStep===0;
+ document.querySelector('#welcome-next').textContent=tourStep===tour.length-1?'Complete & close':'Complete & continue';
+ document.querySelector('#resume-training').textContent='Resume lesson · '+(tourStep+1);
 }
-function openTour() {
-  if (typeof welcome.showModal !== 'function' || welcome.open) return;
-  tourStep = 0;
-  showTourStep();
-  welcome.showModal();
-}
-welcome.addEventListener('close',() => {
-  try { localStorage.setItem(welcomeKey,'seen'); } catch {}
-});
-document.querySelector('#show-welcome').onclick = openTour;
-document.querySelector('#welcome-skip').onclick = () => welcome.close();
-document.querySelector('#welcome-action').onclick = () => welcome.close();
-document.querySelector('#welcome-back').onclick = () => { if (tourStep > 0) tourStep--; showTourStep(); };
-document.querySelector('#welcome-next').onclick = () => {
-  if (tourStep === tour.length - 1) welcome.close();
-  else { tourStep++; showTourStep(); }
+function openTour(){if(welcome.open)return;showTourStep();welcome.showModal();}
+welcome.addEventListener('close',()=>{training.seen=true;persistTraining();});
+document.querySelector('#show-welcome').onclick=openTour;
+document.querySelector('#resume-training').onclick=openTour;
+document.querySelector('#welcome-skip').onclick=()=>welcome.close();
+document.querySelector('#welcome-action').onclick=()=>{persistTraining();welcome.close();};
+document.querySelector('#welcome-back').onclick=()=>{if(tourStep>0)tourStep--;showTourStep();};
+document.querySelector('#welcome-next').onclick=()=>{training.completed[tour[tourStep].id]=tour[tourStep].rev;persistTraining();if(tourStep===tour.length-1){showTourStep();welcome.close();}else{tourStep++;showTourStep();}};
+document.querySelector('#welcome-lessons').onchange=e=>{tourStep=Number(e.target.value);showTourStep();};
+document.querySelector('#welcome-examples').ontoggle=e=>{training.examples=e.target.open;persistTraining();};
+document.querySelector('#welcome-markup').onclick=()=>{
+ const l=tour[tourStep],text='# '+l.title+'\n\n'+l.why+'\n\n## Workflow\n'+l.flow.join(' → ')+'\n\n'+l.steps.map((x,i)=>(i+1)+'. '+x).join('\n')+'\n\n## Optional example\n'+l.example;
+ const blob=new Blob([text],{type:'text/markdown'});CurationManufacture.save({name:'777-lesson-'+l.id+'.md',blob}).catch(e=>toast(e.message));
 };
-try { if (!localStorage.getItem(welcomeKey)) openTour(); } catch {}
+window.openFoundryLesson=id=>{const i=tour.findIndex(l=>l.id===id);if(i>=0)tourStep=i;openTour();};
+showTourStep();
+if(!training.seen)openTour();
 view.addEventListener('click',async event=>{
   const track=event.target.closest('[data-track-brief]');
   if(track){
