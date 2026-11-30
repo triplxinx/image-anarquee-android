@@ -13,12 +13,12 @@ public class HostService extends Service {
  if(i==null||"stop".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
  NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("host","Website hosting",NotificationManager.IMPORTANCE_LOW));
  PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,HostService.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
- startForeground(8080,new Notification.Builder(this,"host").setSmallIcon(android.R.drawable.ic_menu_share).setContentTitle("XXX!NK Pocket Host").setContentText("Local web server on port 8080").setOngoing(true).addAction(0,"Stop",stop).build());
+ startForeground(8080,new Notification.Builder(this,"host").setSmallIcon(android.R.drawable.ic_menu_share).setContentTitle("XXX!NK Pocket Host").setContentText("Local web server on port 8087").setOngoing(true).addAction(0,"Stop",stop).build());
  if(server!=null)return START_NOT_STICKY;
  String path=getSharedPreferences("host",0).getString("root","");
  if(path.isEmpty()){stopSelf();return START_NOT_STICKY;}
  final File root=new File(path);
- server=new NanoHTTPD("127.0.0.1",8080){
+ server=new NanoHTTPD("127.0.0.1",8087){
  public Response serve(IHTTPSession s){
  try{
  if(s.getMethod()!=Method.GET&&s.getMethod()!=Method.HEAD)return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED,"text/plain","Read only");
