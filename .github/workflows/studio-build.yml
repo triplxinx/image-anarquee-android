@@ -28,7 +28,15 @@ jobs:
           find Studio/dashboard -maxdepth 1 -name '*.js' -print0 | xargs -0 -r -n 1 node --check
           find studio-build/web -name '*.php' -print0 | xargs -0 -r -n 1 php -l
       - name: Test commercial curation and manufacturing guardrails
-        run: node --test Studio/tests/foundry-curation.test.cjs
+        run: |
+          node --test Studio/tests/foundry-curation.test.cjs
+          python3 - <<'PY'
+          import zipfile, json, hashlib
+          with zipfile.ZipFile('/tmp/foundry-test-package.zip') as z:
+              assert z.testzip() is None
+              m=json.loads(z.read('manifest.json'))
+              assert hashlib.sha256(z.read(m['file'])).hexdigest()==m['sha256']
+          PY
       - name: Test media queue arrival and deduplication
         run: |
           python3 -m py_compile Studio/android/assets/foundry-media-worker.py
