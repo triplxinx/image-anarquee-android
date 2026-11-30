@@ -12,8 +12,8 @@ window.AlbumCurator=(()=>{
   function database(){return dbPromise||=(new Promise((resolve,reject)=>{const q=indexedDB.open('777-curation-v1',1);q.onupgradeneeded=()=>{q.result.createObjectStore('rows',{keyPath:['album','key']});q.result.createObjectStore('settings',{keyPath:'album'});};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error); }));}
   async function store(name,mode,fn){const db=await database();return new Promise((resolve,reject)=>{const tx=db.transaction(name,mode),q=fn(tx.objectStore(name));tx.oncomplete=()=>resolve(q.result);tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}
   function persistRow(album,row){const {blob,...data}=row;return store('rows','readwrite',t=>t.put({...data,album:String(album)}));}
-  function persistSettings(album,s){return store('settings','readwrite',t=>t.put({album:String(album),brief:s.brief||'',limit:s.limit||12,picks:s.picks.map(p=>({key:p.row.key,chosen:p.chosen,score:p.score,reason:p.reason}))}));}
-  async function restore(album,s){if(s.restored)return; if(s.loading)return s.loading;s.loading=(async()=>{const id=String(album),rows=await store('rows','readonly',t=>t.getAll(IDBKeyRange.bound([id,''],[id,'\\uffff'])));const cfg=await store('settings','readonly',t=>t.get(id));s.rows=rows.map(row=>({...row,blob:async()=>{throw Error('Reselect the source photo or ZIP to retrieve the original. Saved originals remain available.');}}));s.ids=new Set(rows.map(r=>r.key));s.brief=cfg?.brief||'';s.limit=cfg?.limit||12;s.picks=(cfg?.picks||[]).map(p=>({...p,row:s.rows.find(r=>r.key===p.key)})).filter(p=>p.row);s.message=rows.length+' photos restored. Reselect source for unsaved originals.';s.restored=true;})();try{await s.loading;}finally{s.loading=null;}}
+  function persistSettings(album,s){return store('settings','readwrite',t=>t.put({album:String(album),brief:s.brief||'',limit:s.limit||12,genome:s.genome,picks:s.picks.map(p=>({key:p.row.key,chosen:p.chosen,score:p.score,reason:p.reason}))}));}
+  async function restore(album,s){if(s.restored)return; if(s.loading)return s.loading;s.loading=(async()=>{const id=String(album),rows=await store('rows','readonly',t=>t.getAll(IDBKeyRange.bound([id,''],[id,'\\uffff'])));const cfg=await store('settings','readonly',t=>t.get(id));s.rows=rows.map(row=>({...row,blob:async()=>{throw Error('Reselect the source photo or ZIP to retrieve the original. Saved originals remain available.');}}));s.ids=new Set(rows.map(r=>r.key));s.genome={...CurationGenome.defaults(),...cfg?.genome};s.brief=cfg?.brief||'';s.limit=cfg?.limit||12;s.picks=(cfg?.picks||[]).map(p=>({...p,row:s.rows.find(r=>r.key===p.key)})).filter(p=>p.row);s.message=rows.length+' photos restored. Reselect source for unsaved originals.';s.restored=true;})();try{await s.loading;}finally{s.loading=null;}}
   function controls(a){
     return `<details class="curation" data-curation="${safe(a.id)}"><summary>Scan &amp; curate this album</summary>
       <p>Open the source album, select authorized photos or add a downloaded ZIP. Scan in multiple batches; thumbnails and shortlist are saved locally. Re-select source photos after restarting to fetch unsaved originals.</p>
@@ -24,7 +24,7 @@ window.AlbumCurator=(()=>{
       <button type="button" data-google>Start Google selection</button></details>`}
       <label>Subject or buyer brief <input data-brief placeholder="e.g. Seattle night photography"></label>
       <label>Shortlist size <input data-limit type="number" value="12" min="1" max="60"></label>
-      <button data-rank disabled>Curate</button></fieldset><a data-picker hidden target="_blank" rel="noopener">Choose photos in Google Photos ↗</a>
+      <details><summary>Curation Genome — experimental recomposition</summary><div data-genome></div><button type="button" data-mutate>Generate bespoke intersection</button><button type="button" data-genome-save>Save named template</button><button type="button" data-genome-load>Load named template</button><p data-concept></p></details><button data-rank disabled>Curate</button></fieldset><a data-picker hidden target="_blank" rel="noopener">Choose photos in Google Photos ↗</a>
       <button data-cancel hidden>Cancel scan</button><p data-message role="status"></p><div data-picks></div>
       <div data-review hidden><button data-save>Accept &amp; save selected originals</button>
       <label><input type="checkbox" data-rights> I have permission to publish these selected previews.</label>
@@ -66,6 +66,21 @@ window.AlbumCurator=(()=>{
     for(const root of view.querySelectorAll('[data-curation]')){
       const a=albums.find(x=>String(x.id)===root.dataset.curation),s=session(a.id),q=k=>root.querySelector('[data-'+k+']');
       const report=msg=>{s.message=msg;q('message').textContent=msg;};
+      const locks=new Set();
+      function genomeUI(){
+        const g=s.genome||=CurationGenome.defaults(),box=q('genome');box.replaceChildren();
+        const add=(label,node)=>{const l=document.createElement('label');l.textContent=label+' ';l.append(node);box.append(l,document.createElement('br'));};
+        const preset=document.createElement('select');preset.add(new Option('Choose a starting template',''));CurationGenome.presets.forEach((p,i)=>preset.add(new Option(p[0],String(i))));preset.onchange=()=>{if(preset.value==='')return;s.genome=CurationGenome.preset(Number(preset.value));genomeUI();persistSettings(a.id,s).catch(e=>report(e.message));};add('Starting template',preset);
+        function change(k,v){g[k]=v;q('concept').textContent=CurationGenome.describe(g);persistSettings(a.id,s).catch(e=>report(e.message));}
+        for(const [k,values] of Object.entries(CurationGenome.axes)){const input=document.createElement('input'),list=document.createElement('datalist'),id='genome-'+a.id+'-'+k;list.id=id;for(const v of values)list.append(new Option(v,v));input.setAttribute('list',id);input.value=g[k]||'';input.onchange=()=>change(k,input.value);add(k,input);box.append(list);const lock=document.createElement('input');lock.type='checkbox';lock.checked=locks.has(k);lock.onchange=()=>lock.checked?locks.add(k):locks.delete(k);add('Lock '+k,lock);}
+        const palette=document.createElement('select');for(const v of ['any','warm','cool','neutral'])palette.add(new Option(v,v));palette.value=g.palette;palette.onchange=()=>change('palette',palette.value);add('Palette',palette);
+        for(const k of ['contrast','diversity','quality','relevance','market','experiment']){const i=document.createElement('input');i.type='range';i.min=0;i.max=1;i.step=.05;i.value=g[k];i.onchange=()=>change(k,Number(i.value));add(k,i);}
+        for(const k of ['include','exclude','custom']){const i=document.createElement('textarea');i.value=g[k]||'';i.maxLength=1000;i.onchange=()=>change(k,i.value);add(k,i);}
+        q('concept').textContent=CurationGenome.describe(g);
+      }
+      q('mutate').onclick=()=>{s.genome=CurationGenome.mutate(s.genome||CurationGenome.defaults(),Date.now(),[...locks]);genomeUI();persistSettings(a.id,s).catch(e=>report(e.message));};
+      q('genome-save').onclick=()=>{const name=prompt('Name this reusable template');if(!name?.trim())return;try{const all=JSON.parse(localStorage.getItem('777-genomes')||'{}');Object.defineProperty(all,name.trim().slice(0,100),{value:s.genome,enumerable:true,configurable:true,writable:true});localStorage.setItem('777-genomes',JSON.stringify(all));report('Template saved');}catch(e){report(e.message);}};
+      q('genome-load').onclick=()=>{try{const all=JSON.parse(localStorage.getItem('777-genomes')||'{}'),name=prompt('Choose template: '+Object.keys(all).join(', '));if(name&&Object.hasOwn(all,name)){s.genome={...CurationGenome.defaults(),...all[name]};genomeUI();persistSettings(a.id,s).catch(e=>report(e.message));}}catch(e){report(e.message);}};
       function update(){
         q('fields').disabled=s.busy;q('rank').disabled=s.busy||!s.rows.length;
         q('rank').className=s.rows.length?'primary':'quiet';q('review').hidden=!s.picks.length;
@@ -127,7 +142,7 @@ window.AlbumCurator=(()=>{
           }finally{q('cancel').hidden=q('picker').hidden=true;}
         });
       }
-      q('rank').onclick=()=>{s.brief=q('brief').value;s.limit=Number(q('limit').value)||12;s.picks=rank(s.rows,q('brief').value,window.WideNet?.currentDemandTitles?.()||[],Math.max(1,Math.min(60,Number(q('limit').value)||12)));
+      q('rank').onclick=()=>{s.brief=q('brief').value;s.limit=Number(q('limit').value)||12;s.picks=CurationGenome.rank(s.rows,q('brief').value,window.WideNet?.currentDemandTitles?.()||[],Math.max(1,Math.min(60,Number(q('limit').value)||12)),s.genome);
         report('Review '+s.picks.length+' suggested photos. Uncheck any you want to leave out.');persistSettings(a.id,s).catch(e=>report(e.message));draw();};
       async function accept(publish){
         const selected=s.picks.filter(p=>p.chosen);
@@ -161,7 +176,7 @@ window.AlbumCurator=(()=>{
         ArchiveIntake.mount(albums);
       }
       q('save').onclick=()=>work(()=>accept(false));q('publish').onclick=()=>work(()=>accept(true));
-      s.busy=true;update();restore(a.id,s).then(()=>{q('brief').value=s.brief;q('limit').value=s.limit;}).catch(e=>report(e.message)).finally(()=>{s.busy=false;draw();});
+      s.busy=true;update();restore(a.id,s).then(()=>{q('brief').value=s.brief;q('limit').value=s.limit;genomeUI();}).catch(e=>report(e.message)).finally(()=>{s.busy=false;draw();});
     }
   }
   window.addEventListener('pagehide',()=>{for(const s of sessions.values())for(const close of s.cleanup||[])close();});
