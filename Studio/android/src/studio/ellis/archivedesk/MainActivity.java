@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
     private static final String HOME = "https://" + HOST + "/index.html";
     private static final int SELECT = 15;
     private static final int SAVE = 16;
-    private static final int TAKEOUT = 35;
+    private static final int TAKEOUT = 35, TAKEOUT_FOLDER = 36;
     private static final int CARD_CAPTURE = 31, CARD_IMPORT = 33, CARD_EXPORT = 34;
     private static final long MAX_CATALOG_BYTES = 3L * 1024 * 1024;
     private static final int BATCH = 500;
@@ -92,6 +92,7 @@ public final class MainActivity extends Activity {
 
     private WebView browser;
     private TakeoutDocuments takeout;
+    private final AtomicBoolean takeoutScanning = new AtomicBoolean();
     private ValueCallback<Uri[]> pendingSelection;
     private final AtomicBoolean wideScouting = new AtomicBoolean();
     private final AtomicBoolean scouting = new AtomicBoolean();
@@ -124,7 +125,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);}
-    @Override protected void onResume(){super.onResume();if(browser!=null)browser.evaluateJavascript("window.syncBackgroundScout?.();window.refreshFoundrySetup?.()",null);}
+    @Override protected void onResume(){super.onResume();if(browser!=null)browser.evaluateJavascript("window.syncBackgroundScout?.();window.refreshFoundrySetup?.();window.TakeoutIntake?.onForeground()",null);}
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == 91 && browser != null) {
@@ -267,6 +268,20 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent intent) {
         super.onActivityResult(code, result, intent);
+        if (code == TAKEOUT_FOLDER) {
+            if (result != RESULT_OK || intent == null || intent.getData() == null) return;
+            new Thread(() -> {
+                try {
+                    takeout.setFolder(intent.getData());
+                    runOnUiThread(() -> {
+                        if (!isDestroyed()) browser.evaluateJavascript("window.TakeoutIntake?.watchFolderChanged();window.refreshFoundrySetup?.()", null);
+                    });
+                } catch (Exception ignored) {
+                    runOnUiThread(() -> notifyUser("Could not keep access to that folder. Choose a folder under Documents."));
+                }
+            }, "takeout-folder").start();
+            return;
+        }
         if (code == TAKEOUT) {
             if (result != RESULT_OK || intent == null) return;
             LinkedHashSet<Uri> selected = new LinkedHashSet<>();
@@ -439,6 +454,47 @@ public final class MainActivity extends Activity {
 
     private final class ExportBridge {
         @JavascriptInterface public void openSuperpowers() { runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.SuperpowerActivity.class))); }
+
+        @JavascriptInterface public void openPhotosTakeout() {
+            runOnUiThread(() -> {
+                Intent site = new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://takeout.google.com/settings/takeout/custom/photos"))
+                    .addCategory(Intent.CATEGORY_BROWSABLE);
+                try { startActivity(site); }
+                catch (ActivityNotFoundException ignored) { notifyUser("No browser is available to open Google Takeout."); }
+            });
+        }
+
+        @JavascriptInterface public void chooseTakeoutFolder() {
+            runOnUiThread(() -> {
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                try { startActivityForResult(picker, TAKEOUT_FOLDER); }
+                catch (ActivityNotFoundException ignored) { notifyUser("Android Files was unavailable."); }
+            });
+        }
+
+        @JavascriptInterface public String takeoutFolderName() { return takeout.folderName(); }
+
+        @JavascriptInterface public boolean scanTakeoutFolder() {
+            if (!takeoutScanning.compareAndSet(false, true)) return false;
+            new Thread(() -> {
+                org.json.JSONObject result;
+                try {
+                    result = takeout.scanFolder();
+                } catch (Exception ignored) {
+                    result = new org.json.JSONObject(java.util.Collections.singletonMap(
+                        "error", "Could not read the linked folder. Choose it again in Android Files."));
+                } finally {
+                    takeoutScanning.set(false);
+                }
+                final String status = result.toString();
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) browser.evaluateJavascript("window.TakeoutIntake?.folderScanned(" + status + ")", null);
+                });
+            }, "takeout-folder-scan").start();
+            return true;
+        }
 
         @JavascriptInterface public void chooseTakeoutZips() {
             runOnUiThread(() -> {

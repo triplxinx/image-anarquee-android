@@ -10,6 +10,23 @@ window.FoundrySetup=(()=>{
   }
   const tasks=[
     {
+      id:'takeout', title:'Import albums from Google Takeout', defaultOpen:true,
+      description:'Open the Google Photos export page. Pick the albums you want and request ZIP files.',
+      steps:supports('chooseTakeoutFolder')
+        ?['Tap Search for Google Takeout ZIPs and choose a folder such as Documents/Google Takeout. This grants iMAG3 read access to that folder.',
+          'Open Google Photos Takeout, pick your albums, and create the ZIP export. Save or move every downloaded ZIP part into the folder you chose.',
+          'Return to iMAG3. It checks the folder and lists the albums in completed ZIPs for you to review.']
+        :['Open Google Photos Takeout and create a ZIP export for your selected albums. Once Google finishes, download every part.',
+          'Return to Album intake and add the ZIP files together.'],
+      status:()=>TakeoutIntake.folderName()?'Auto-scan is on · '+TakeoutIntake.folderName()
+        :supports('chooseTakeoutFolder')?'Choose a folder to enable auto-scan':'Import downloaded ZIPs in Album intake',
+      actions:[
+        ...(supports('chooseTakeoutFolder')?[{label:'Search for Google Takeout ZIPs',takeoutSearch:true}]:[]),
+        {label:'Open Google Photos Takeout',takeoutOpen:true},
+        {label:'Go to Album intake',tab:'albums',selector:'#takeout-intake'}
+      ]
+    },
+    {
       id:'profile', title:'Profile and sales goal', description:'Set the name you work under, an optional reply address, and the revenue goal shown on the launch dashboard.',
       status:()=>hasWorkspaceProfile()?'Profile saved':'Default profile',
       form:()=>`<label>Display name<input name="name" maxlength="100" value="${esc(state.profile.name)}" required></label>
@@ -130,7 +147,7 @@ window.FoundrySetup=(()=>{
     container.replaceChildren(...tasks.map(task=>{
       const details=document.createElement('details');
       details.dataset.setupId=task.id;
-      details.open=id?task.id===id:expanded.has(task.id);
+      details.open=id?task.id===id:expanded.size?expanded.has(task.id):task.defaultOpen===true;
       details.innerHTML=`<summary><span>${task.title}</span><small id="setup-state-${task.id}"></small></summary>
         <p>${task.description}</p>${task.steps?.length?'<ol>'+task.steps.map(step=>'<li>'+step+'</li>').join('')+'</ol>':''}
         <div class="setup-actions"></div><p class="setup-feedback" role="status" hidden></p>`;
@@ -159,6 +176,11 @@ window.FoundrySetup=(()=>{
         button.onclick=()=>{
           try{
             if(action.toggleScout){native.configureBackgroundScout(!snapshot().scoutEnabled);return;}
+            if(action.takeoutSearch){
+              if(TakeoutIntake.folderName()){leave(task.id);openWorkspaceSetting('albums','#takeout-intake');}
+              TakeoutIntake.searchFolder();return;
+            }
+            if(action.takeoutOpen){leave(task.id);TakeoutIntake.openTakeout();return;}
             if(action.native){native[action.native](...(action.args||[]));leave(task.id);}
             else{leave(task.id);openWorkspaceSetting(action.tab,action.selector);}
           }catch(error){say(error.message||'Could not open these settings.');}

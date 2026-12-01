@@ -16,6 +16,7 @@ import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -25,10 +26,14 @@ final class TakeoutDocuments {
     private static final int MAX_LINKS = 64;
     private final ContentResolver resolver;
     private final SharedPreferences records;
+    private final SharedPreferences watch;
+    private final SharedPreferences ignored;
 
     TakeoutDocuments(Context context) {
         resolver = context.getContentResolver();
         records = context.getSharedPreferences("takeout-documents", Context.MODE_PRIVATE);
+        watch = context.getSharedPreferences("takeout-watch-folder", Context.MODE_PRIVATE);
+        ignored = context.getSharedPreferences("takeout-unlinked", Context.MODE_PRIVATE);
     }
 
     synchronized void link(Uri uri) throws Exception {
@@ -58,26 +63,140 @@ final class TakeoutDocuments {
             stream.getChannel().position(size - 22);
         }
 
-        String id = null;
-        for (Map.Entry<String, ?> saved : records.getAll().entrySet()) {
-            JSONObject record = new JSONObject((String)saved.getValue());
-            if (uri.toString().equals(record.getString("uri"))) {
-                id = saved.getKey();
-                if (record.getLong("size") != size || record.optLong("modified") != modified) {
-                    records.edit().remove(id).apply();
-                    id = null;
+        register(uri, name, size, modified, "");
+    }
+
+    synchronized void setFolder(Uri tree) throws Exception {
+        if (tree == null || !DocumentsContract.isTreeUri(tree)) throw new IOException("Choose a folder in Android Files");
+        Uri folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        String name = "Takeout folder";
+        try (Cursor cursor = resolver.query(folder, new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) name = cursor.getString(0);
+        }
+        resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        String previous = watch.getString("uri", "");
+        watch.edit().putString("uri", tree.toString()).putString("name", name).apply();
+        if (!previous.equals(tree.toString())) releaseUnusedFolder(previous);
+    }
+
+    String folderName() {
+        String uri = watch.getString("uri", "");
+        for (android.content.UriPermission grant : resolver.getPersistedUriPermissions()) {
+            if (grant.isReadPermission() && grant.getUri().toString().equals(uri)) return watch.getString("name", "");
+        }
+        return "";
+    }
+
+    JSONObject scanFolder() throws Exception {
+        String folderUri = watch.getString("uri", "");
+        if (folderName().isEmpty()) throw new IOException("Choose a Takeout folder to scan.");
+        Uri tree = Uri.parse(folderUri);
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED};
+        int added = 0, pending = 0, unavailable = 0;
+        try (Cursor cursor = resolver.query(children, columns, null, null, null)) {
+            if (cursor == null) throw new IOException("Unable to open the Takeout folder");
+            while (cursor.moveToNext()) {
+                String name = cursor.getString(1);
+                if (name == null || !name.toLowerCase(Locale.ROOT).matches("takeout(?:[-_ ].+)?\\.zip")) continue;
+                Uri file = DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0));
+                long size = cursor.getLong(2), modified = cursor.getLong(3);
+                if (ignored.getString(documentKey(file), "").equals(stamp(size, modified))
+                        || alreadyLinked(file, size, modified)) continue;
+                if (size < 22) { pending++; continue; }
+                try {
+                    if (completeZip(file, size)) {
+                        if (register(file, name, size, modified, folderUri)) added++;
+                    } else pending++;
+                } catch (IOException | SecurityException e) {
+                    unavailable++;
                 }
-                break;
             }
         }
-        if (id == null && records.getAll().size() >= MAX_LINKS) {
-            throw new IOException("Unlink a previously imported ZIP before adding more");
+        return new JSONObject().put("added", added).put("pending", pending).put("unavailable", unavailable);
+    }
+
+    private static String stamp(long size, long modified) { return size + ":" + modified; }
+
+    private synchronized boolean alreadyLinked(Uri uri, long size, long modified) throws Exception {
+        for (Map.Entry<String, ?> saved : records.getAll().entrySet()) {
+            JSONObject value = new JSONObject((String)saved.getValue());
+            if (sameDocument(uri, value) && value.getLong("size") == size && value.optLong("modified") == modified) return true;
         }
-        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        if (id == null) id = UUID.randomUUID().toString();
+        return false;
+    }
+
+    private static String documentKey(Uri uri) {
+        try { return uri.getAuthority() + ":" + DocumentsContract.getDocumentId(uri); }
+        catch (IllegalArgumentException ignored) { return uri.toString(); }
+    }
+
+    private static boolean sameDocument(Uri uri, JSONObject value) {
+        return documentKey(uri).equals(documentKey(Uri.parse(value.optString("uri"))));
+    }
+
+    private boolean completeZip(Uri uri, long size) throws IOException {
+        try (ParcelFileDescriptor.AutoCloseInputStream stream = open(uri)) {
+            if (stream.getChannel().size() != size) return false;
+            byte[] tail = new byte[(int)Math.min(size, 65557)];
+            stream.getChannel().position(size - tail.length);
+            new DataInputStream(stream).readFully(tail);
+            for (int p = tail.length - 22; p >= 0; p--) {
+                if (tail[p] == 0x50 && tail[p+1] == 0x4b && tail[p+2] == 5 && tail[p+3] == 6
+                        && p + 22 + ((tail[p+20] & 255) | ((tail[p+21] & 255) << 8)) == tail.length) return true;
+            }
+            return false;
+        }
+    }
+
+    private synchronized boolean register(Uri uri, String name, long size, long modified, String tree) throws Exception {
+        String replacedId = null;
+        JSONObject previous = null;
+        Map<String,?> savedRecords = records.getAll();
+        for (Map.Entry<String, ?> saved : savedRecords.entrySet()) {
+            JSONObject value = new JSONObject((String)saved.getValue());
+            if (!sameDocument(uri, value)) continue;
+            if (value.getLong("size") == size && value.optLong("modified") == modified) return false;
+            replacedId = saved.getKey();
+            previous = value;
+            break;
+        }
+        if (replacedId == null && savedRecords.size() >= MAX_LINKS) throw new IOException("Unlink an old ZIP before adding more.");
+        if (tree.isEmpty()) resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        String id = UUID.randomUUID().toString();
         JSONObject record = new JSONObject().put("uri", uri.toString()).put("name", name)
-            .put("size", size).put("modified", modified);
-        records.edit().putString(id, record.toString()).apply();
+            .put("size", size).put("modified", modified).put("tree", tree);
+        SharedPreferences.Editor edit = records.edit().putString(id, record.toString());
+        if (replacedId != null) edit.remove(replacedId);
+        edit.apply();
+        if (previous != null && !previous.optString("uri").equals(uri.toString())) releaseRecord(previous);
+        return true;
+    }
+
+    private void releaseRecord(JSONObject record) {
+        String tree = record.optString("tree");
+        if (!tree.isEmpty()) {
+            releaseUnusedFolder(tree);
+        } else {
+            release(Uri.parse(record.optString("uri")));
+        }
+    }
+
+    private void releaseUnusedFolder(String tree) {
+        if (tree.isEmpty() || tree.equals(watch.getString("uri", ""))) return;
+        for (Object saved : records.getAll().values()) {
+            try {
+                if (tree.equals(new JSONObject((String)saved).optString("tree"))) return;
+            } catch (Exception ignored) {}
+        }
+        release(Uri.parse(tree));
+    }
+
+    private void release(Uri uri) {
+        try {
+            resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {}
     }
 
     synchronized String list() {
@@ -96,7 +215,9 @@ final class TakeoutDocuments {
         try {
             JSONObject value = record(id);
             records.edit().remove(id).apply();
-            resolver.releasePersistableUriPermission(Uri.parse(value.getString("uri")), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Uri uri = Uri.parse(value.getString("uri"));
+            ignored.edit().putString(documentKey(uri), stamp(value.getLong("size"), value.optLong("modified"))).apply();
+            releaseRecord(value);
         } catch (Exception ignored) {}
     }
 

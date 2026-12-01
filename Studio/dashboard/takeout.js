@@ -2,24 +2,96 @@
 window.TakeoutIntake=(()=>{
   const native=window.ArchiveNative;
   const device=typeof native?.chooseTakeoutZips==='function';
+  const auto=typeof native?.chooseTakeoutFolder==='function';
+  const takeoutUrl='https://takeout.google.com/settings/takeout/custom/photos';
+  const handoff='777.takeout.return';
+  let returning=false, scanPending=false, reviewPending=false, inspected=false, folderMessage='';
   const localFiles=new Map(), selection=new Map(), wanted=new Map(), imported=new Map();
   let mounted, files=[], found=[], report='', notes=[], busy=false, controller;
   const markup=()=>`<section class="card" id="takeout-intake">
     <h2>Import whole albums</h2>
-    <p>In Google Takeout, select Google Photos and the albums you want. Download the ZIP parts. Select them here without extracting them.</p>
+    <p>Choose the albums you want in Google Takeout and download all ZIP parts. Keep them together without extracting them.</p>
     <div class="row">
-      <a class="quiet" href="https://takeout.google.com/" target="_blank" rel="noopener">Open Google Takeout</a>
+      <a class="quiet" href="${takeoutUrl}" target="_blank" rel="noopener" data-takeout-open>Open Google Photos Takeout</a>
+      ${auto?'<button class="primary" type="button" data-takeout-search>Search for Google Takeout ZIPs</button><button class="quiet" type="button" data-takeout-folder hidden>Change folder</button>':''}
       ${device?'<button class="primary" type="button" data-takeout-link>Add Takeout or album ZIPs</button>':
         '<label class="field">Add Takeout or album ZIPs<input type="file" accept=".zip,application/zip" multiple data-takeout-files></label>'}
     </div>
     <p class="small">${device?'Keep linked ZIPs on your phone so iMAG3 can reopen originals later.':'Keep the ZIPs so you can reselect them after a reload.'}
       This scans photos locally for curation and leaves the archive files in place.</p>
+    ${auto?'<p class="small" data-takeout-folder-status role="status"></p>':''}
     <div data-takeout-archives></div>
     <p data-takeout-status role="status"></p>
     <ul class="small" data-takeout-notes></ul>
     <div data-takeout-albums></div>
     <div class="row" data-imported-albums></div>
   </section>`;
+
+  function folderName(){
+    try{return native?.takeoutFolderName?.()||'';}catch{return '';}
+  }
+  function openTakeout(){
+    if(!native?.openPhotosTakeout){
+      window.open(takeoutUrl,'_blank','noopener');
+      return;
+    }
+    returning=true;
+    try{localStorage.setItem(handoff,'1');}catch{}
+    native.openPhotosTakeout();
+  }
+  function onForeground(){
+    let fromTakeout=returning;
+    try{
+      fromTakeout||=localStorage.getItem(handoff)==='1';
+      if(fromTakeout)localStorage.removeItem(handoff);
+    }catch{}
+    returning=false;
+    if(fromTakeout){
+      openWorkspaceSetting('albums','#takeout-intake');
+      if(!folderName())tell('Tap Search for Google Takeout ZIPs to choose a folder, or add the downloaded ZIPs manually.');
+    }
+    if(folderName())searchFolder();
+  }
+  function searchFolder(){
+    if(!auto)return;
+    if(!folderName()){native.chooseTakeoutFolder();return;}
+    if(scanPending)return;
+    scanPending=native.scanTakeoutFolder();
+    if(scanPending)folderMessage='Looking for completed Takeout ZIPs…';
+    showFolder();
+  }
+  function showFolder(){
+    if(!auto||!mounted)return;
+    const name=folderName();
+    mounted.querySelector('[data-takeout-folder]').hidden=!name;
+    mounted.querySelector('[data-takeout-search]').disabled=scanPending;
+    mounted.querySelector('[data-takeout-folder-status]').textContent=name
+      ?'Linked folder: '+name+'. '+(folderMessage||'iMAG3 checks it when you return.')
+      :'Choose a folder such as Documents/Google Takeout. Save or move the finished ZIPs into that folder.';
+  }
+  function watchFolderChanged(){
+    showFolder();
+    searchFolder();
+  }
+  function folderScanned({added=0,pending=0,unavailable=0,error}={}){
+    scanPending=false;
+    folderMessage=error||(added?added+' new Takeout ZIPs linked.':'No new completed Takeout ZIPs.')
+      +(pending?' '+pending+' still downloading or incomplete.':'')
+      +(unavailable?' '+unavailable+' could not be read.':'');
+    files=getFiles();
+    showFolder();
+    if(added||(!inspected&&files.length&&!error)){
+      reviewPending=true;
+      inspectNewArchives();
+      if(added&&!mounted)toast('Takeout ZIPs found. Open Album intake to review them.');
+    }else show();
+  }
+  function inspectNewArchives(){
+    if(reviewPending&&!busy){
+      reviewPending=false;
+      void inspect();
+    }
+  }
 
   function getFiles(){
     try{return device?AlbumSources.linkedFiles():[...localFiles.values()];}
@@ -72,6 +144,7 @@ window.TakeoutIntake=(()=>{
       const find=makeButton('Find albums in selected ZIPs',inspect);
       find.disabled=busy||!selected().length;archives.append(find);
     }
+    showFolder();
     tell(report);
     const messages=mounted.querySelector('[data-takeout-notes]');
     messages.replaceChildren(...notes.map(note=>{
@@ -115,19 +188,20 @@ window.TakeoutIntake=(()=>{
   }
   async function inspect(){
     if(busy||!selected().length)return;
-    busy=true;found=[];show();
+    busy=true;inspected=true;found=[];show();
     try{
       const result=await AlbumSources.discover(selected(),name=>tell('Reading the ZIP directory for '+name+'…'));
       found=result.albums;
       notes.push(...result.errors);
       const usable=found.filter(album=>album.entries.length);
-      wanted.clear();
+      const keys=new Set(usable.map(album=>album.key));
+      for(const key of wanted.keys())if(!keys.has(key))wanted.delete(key);
       if(usable.length===1)wanted.set(usable[0].key,true);
       tell(usable.length
         ?usable.length+' albums found. Folder names that match across selected Google Photos ZIPs are combined.'
         :'No supported photos found in the selected ZIPs.');
     }catch(error){notes.push(error.message);tell('Could not read the selected ZIPs.');}
-    finally{busy=false;show();}
+    finally{busy=false;show();inspectNewArchives();}
   }
   async function importAlbums(){
     const albums=found.filter(album=>wanted.get(album.key)===true);
@@ -150,6 +224,7 @@ window.TakeoutIntake=(()=>{
     }finally{
       controller=null;busy=false;
       if(current()==='albums')render();else show();
+      inspectNewArchives();
     }
   }
   function filesLinked(count,errors){
@@ -163,6 +238,13 @@ window.TakeoutIntake=(()=>{
     mounted=root.querySelector('#takeout-intake');
     if(!mounted)return;
     files=getFiles();
+    if(auto){
+      mounted.querySelector('[data-takeout-search]').onclick=searchFolder;
+      mounted.querySelector('[data-takeout-folder]').onclick=()=>native.chooseTakeoutFolder();
+    }
+    if(native?.openPhotosTakeout)mounted.querySelector('[data-takeout-open]').onclick=event=>{
+      event.preventDefault();openTakeout();
+    };
     if(device)mounted.querySelector('[data-takeout-link]').onclick=()=>native.chooseTakeoutZips();
     else mounted.querySelector('[data-takeout-files]').onchange=event=>{
       for(const file of event.target.files)localFiles.set(id(file),file);
@@ -172,5 +254,6 @@ window.TakeoutIntake=(()=>{
     };
     show();
   }
-  return {markup,mount,filesLinked};
+  if(auto)window.addEventListener('load',onForeground,{once:true});
+  return {markup,mount,filesLinked,folderName,openTakeout,searchFolder,onForeground,watchFolderChanged,folderScanned};
 })();
