@@ -19,6 +19,16 @@ A native Android activity hosts the bundled dashboard in an isolated, offline We
 - To move outreach history and settings between web and Android, use **JSON backup** and restore it on the other device. This export does not include originals or thumbnails. Keep independent copies of original media.
 - Outreach stays manual. Google authentication is managed by the selected Android provider.
 
+## Website and Termux
+
+**777 Website Studio → 777 Hosting → Start website and tunnel** starts the local
+site on port 8087 and requests the dedicated Cloudflare tunnel in Termux.
+Configure the Cloudflare route and token in Termux first. Turn on **Start tunnel
+with website** to link the ordinary website controls, the **777 Server Switch**
+home-screen widget, and the **XXX!NK Host** Quick Settings tile. The **777 Mini
+Terminal** widget opens the console for command results. The hosting controls
+report local server status. Check the public address to confirm public access.
+
 ## Build and extend
 
 Use Linux, a JDK, Android SDK platform 35 and build-tools 35.0.0, plus zip. Set `ANDROID_SDK_ROOT`, `ARCHIVE_KEYSTORE`, and `ARCHIVE_KEY_PASSWORD` in the environment. The default signing alias is `archive`, configurable with `ARCHIVE_KEY_ALIAS`. Use your own keystore for your release line. Run `./android/build.sh /absolute/path/Archive-Launch-Desk.apk` from the source bundle. Min Android is API 23.

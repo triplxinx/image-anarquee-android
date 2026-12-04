@@ -74,7 +74,7 @@ window.FoundrySetup=(()=>{
     {
       id:'website', title:'Website files and local hosting',
       description:'Choose the files Digital Foundry edits and the phone serves. The local server is separate from the public address and its tunnel.',
-      steps:['Open 777 Website Setup. Use the built-in site or import the Webspace ZIP for the copy you want to edit.','Use Start when you want to preview on this phone at http://127.0.0.1:8087. Open Digital Foundry to work on a private draft.','For public access, connect your own tunnel separately and verify the intended origin before publishing. Keep tunnel tokens in Termux.'],
+      steps:['Open 777 Website Setup. Use the built-in site or import the Webspace ZIP for the copy you want to edit.','Use Start when you want to preview on this phone at http://127.0.0.1:8087. Open Digital Foundry to work on a private draft.','For public access, set the tunnel route to http://127.0.0.1:8087 and keep its token in Termux. In 777 Hosting, enable Start tunnel with website to pair it with the Home Screen widget and Quick Settings tile.'],
       status:s=>typeof s.siteReady!=='boolean'?'Check in 777 Website Setup':s.localServerRunning?'Local server running · public access unverified':s.siteReady?'Website files ready · server stopped':'Choose website files',
       actions:[{label:'Open 777 Website Setup',native:'open777Setup'}],
       requires:'open777Setup', lesson:'foundry'

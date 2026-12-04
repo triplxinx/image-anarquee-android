@@ -7,6 +7,7 @@
   const lessonRules=[
     ['#takeout-intake button,#takeout-intake input','acquire'],
     ['[data-native-tool="open777Studio"]','foundry'],
+    ['[data-native-tool="openAcidCamera"]','cards'],
     ['[data-native-tool="openSuperpowers"]','automation'],
     ['[data-native-tool="openBookloom"],[data-native-tool="openArchiveBridge"]','bookloom'],
     ['[data-studio-action="offer"],[data-desk-license],[data-license-pitch]','offer'],
