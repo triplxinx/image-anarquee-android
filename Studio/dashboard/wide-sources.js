@@ -11,16 +11,16 @@ window.WideSources = (() => {
     }).catch(error => {catalog = null; throw error;});
     return catalog;
   }
-  async function read(response) {
+  async function read(response, limit = maxBytes) {
     if (!response.ok) {
       const error=Error(response.status===429?'Rate limited':'HTTP '+response.status);
       error.status=response.status;
       throw error;
     }
-    if (Number(response.headers.get('Content-Length')) > maxBytes) throw Error('Response too large');
+    if (Number(response.headers.get('Content-Length')) > limit) throw Error('Response too large');
     if (!response.body?.getReader) {
       const body = await response.text();
-      if (body.length > maxBytes) throw Error('Response too large');
+      if (body.length > limit) throw Error('Response too large');
       return body;
     }
     const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -30,12 +30,13 @@ window.WideSources = (() => {
         const {value,done} = await reader.read();
         if (done) return text + decoder.decode();
         bytes += value.length;
-        if (bytes > maxBytes) throw Error('Response too large');
+        if (bytes > limit) throw Error('Response too large');
         text += decoder.decode(value,{stream:true});
       }
     } finally { await reader.cancel().catch(()=>{}); }
   }
   async function raw(source, feed, cursor = '', until = '') {
+    if (feed.subscribed) return publicText(feed.url,1024*1024);
     const proxy = new URL('../wide-feed.php',location.href);
     proxy.search = new URLSearchParams({source,cursor,until}).toString();
     try {
@@ -53,6 +54,85 @@ window.WideSources = (() => {
   const short = (value, limit) => String(value ?? '').trim().slice(0,limit);
   const dateOnly = value => /^\d{4}-\d{2}-\d{2}/.test(value || '') ? value.slice(0,10) : '';
   const creative = /\b(photograph\w*|documentar\w*|film|illustrat\w*|video|graphic design|visual arts?|content production|motion graphics|creative (services|industries)|editorial|web design|zine|arts?)\b/i;
+  const maxSubscriptions = 48;
+  const maxCatalogs = 6;
+  function sourceUrl(value, base) {
+    try {
+      if (typeof value !== 'string' || !value.trim() || value.length>600) return '';
+      const url = new URL(value,base);
+      if (url.protocol!=='https:' || url.port || url.username || url.password ||
+          !/^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/i.test(url.hostname)) return '';
+      url.hash='';
+      return url.href;
+    } catch {return '';}
+  }
+  function parseCatalog(text) {
+    if (text.length>256*1024) throw Error('Source list exceeds 256 KB');
+    let list;
+    if (text.trimStart().startsWith('{')) {
+      list=JSON.parse(text).feeds;
+    } else {
+      const xml=parseXml(text);
+      if (xml.documentElement.localName!=='opml') throw Error('Select an OPML or Wide Net JSON source list');
+      list=[...xml.querySelectorAll('outline[xmlUrl]')].map(node=>({
+        url:node.getAttribute('xmlUrl'), name:node.getAttribute('title')||node.getAttribute('text'),
+        language:node.getAttribute('language'), region:node.getAttribute('region')
+      }));
+    }
+    if (!Array.isArray(list)) throw Error('The source list needs a feeds array');
+    const found=new Map();
+    for (const item of list) {
+      const url=sourceUrl(item?.url);
+      if (!url || found.has(url)) continue;
+      found.set(url,{url,name:short(item.name,120)||new URL(url).hostname,
+        region:short(item.region,12)||'global',language:short(item.language,12),format:'rss'});
+      if (found.size>=maxSubscriptions) break;
+    }
+    return [...found.values()];
+  }
+  async function publicText(url, limit) {
+    const endpoint=window.ArchiveNative ? '../wide-feed.php?'+new URLSearchParams({source:'subscribed',url}) : url;
+    return read(await fetch(endpoint,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+      signal:AbortSignal.timeout(9000)}),limit);
+  }
+  async function loadCatalog(url) {
+    return parseCatalog(await publicText(url,256*1024));
+  }
+  async function discover(url) {
+    const text=await publicText(url,1024*1024);
+    try {
+      const feed=feedDocument(text);
+      const channel=feed.documentElement.localName==='rss'?feed.querySelector('channel'):feed.documentElement;
+      return [{url,name:short(channel?.querySelector('title')?.textContent,120)||new URL(url).hostname,format:'rss'}];
+    } catch {
+      const template=document.createElement('template');
+      template.innerHTML=text;
+      const title=short(template.content.querySelector('title')?.textContent,100)||new URL(url).hostname;
+      const sameOrigin=new URL(url).origin;
+      const found=[...new Set([...template.content.querySelectorAll('link[rel~="alternate"][href]')]
+        .filter(node=>/^(application\/(rss|atom)\+xml)$/i.test(node.getAttribute('type')||''))
+        .map(node=>sourceUrl(node.getAttribute('href'),url))
+        .filter(address=>address && new URL(address).origin===sameOrigin))].slice(0,4);
+      const checked=await Promise.allSettled(found.map(async address=>{
+        feedDocument(await publicText(address,1024*1024));
+        return {url:address,name:title,format:'rss'};
+      }));
+      const feeds=checked.filter(job=>job.status==='fulfilled').map(job=>job.value);
+      if (!feeds.length) throw Error('No reachable RSS or Atom feed found. Try the publisher’s feed URL.');
+      return feeds;
+    }
+  }
+  async function bounded(list, parallel, worker) {
+    const output=new Array(list.length);
+    let next=0;
+    await Promise.all(Array.from({length:Math.min(parallel,list.length)},async()=>{
+      while(next<list.length) {
+        const index=next++;
+        output[index]=await worker(list[index]);
+      }
+    }));
+    return output;
+  }
   function procurement(json, now) {
     if (!Array.isArray(json.releases)) throw Error('Unexpected tender package');
     const rows = [];
@@ -77,20 +157,39 @@ window.WideSources = (() => {
     }
     return rows;
   }
-  function rss(text, today) {
-    const parsed = new DOMParser().parseFromString(text.trim(),'application/xml');
-    if (parsed.documentElement.nodeName !== 'rss') throw Error('Unexpected RSS document');
-    const cutoff = Date.parse(today+'T00:00:00Z') - 45*86400000;
-    const rows = [];
-    for (const item of [...parsed.querySelectorAll('channel > item')].slice(0,35)) {
-      const title = short(item.querySelector('title')?.textContent,180);
-      const url = short(item.querySelector('link')?.textContent,600);
-      const published = Date.parse(item.querySelector('pubDate')?.textContent);
-      if (!title || !url || !Number.isFinite(published) || published < cutoff) continue;
-      if (!/open call|calls? for |submission|opportunit|accep\w* pitches|grants?|freelanc|commission|tender|residen|funding|appel|candidature|bourse|concours/i.test(title)) continue;
+  function parseXml(text) {
+    if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw Error('Unsupported XML declaration');
+    const parsed=new DOMParser().parseFromString(text.trim(),'application/xml');
+    if (parsed.documentElement.localName==='parsererror' || parsed.querySelector('parsererror')) throw Error('Invalid XML document');
+    return parsed;
+  }
+  function feedDocument(text) {
+    const parsed=parseXml(text);
+    if (!['rss','feed'].includes(parsed.documentElement.localName)) throw Error('Expected RSS or Atom');
+    return parsed;
+  }
+  function rss(text, today, feed) {
+    const parsed=feedDocument(text), root=parsed.documentElement;
+    const atom=root.localName==='feed';
+    const items=atom?[...root.children].filter(item=>item.localName==='entry'):[...parsed.querySelectorAll('channel > item')];
+    const cutoff=Date.parse(today+'T00:00:00Z')-45*86400000;
+    const opportunity=/open calls?|calls? for |submission|opportunit|accep\w* pitches|grants?|freelanc|commission|tender|residen|funding|appel|candidature|bourse|concours|convocatoria|postulaci[oó]n|financiaci[oó]n|coproducci[oó]n|licitaci[oó]n|edital|chamada aberta|inscri[cç][õo]es|Ausschreibung|公募|募集|دعوة مفتوحة/i;
+    const rows=[];
+    for (const item of items.slice(0,60)) {
+      const field=(...names)=>names.map(name=>[...item.children].find(node=>node.localName===name)?.textContent).find(Boolean);
+      const title=short(field('title'),180);
+      const atomLink=[...item.children].find(node=>node.localName==='link' && ['', 'alternate'].includes(node.getAttribute('rel')||''));
+      const url=sourceUrl(atom?atomLink?.getAttribute('href'):field('link'),feed.url);
+      const published=Date.parse(field('pubDate','published','updated','date'));
+      if (!title || !url || !Number.isFinite(published) || published<cutoff || published>=Date.parse(today+'T00:00:00Z')+86400000) continue;
+      const fragment=document.createElement('template');
+      fragment.innerHTML=short(field('description','summary','content'),8000);
+      const description=short(fragment.content.textContent.replace(/\s+/g,' '),900);
+      // General news feeds can mention grants in passing. Require a call signal in the title.
+      if (!opportunity.test(title) && !(feed.name==='Arts Jobs (Arts Council England)' && creative.test(title+' '+description))) continue;
       const isRoundup=/^\d+\s|roundup|round-up/i.test(title);
       rows.push({title,url,kind:!isRoundup&&/pitch|submissions/i.test(title)?'intake':'open',
-        description:'Published '+new Date(published).toISOString().slice(0,10)+'. Review the listing for the original brief, terms and current status.',
+        description:description||'Published '+new Date(published).toISOString().slice(0,10)+'.',
         providerTime:new Date(published).toISOString(),providerState:'unknown'});
     }
     return rows;
@@ -134,7 +233,7 @@ window.WideSources = (() => {
     try {
       const first = await raw(key,feed);
       pages = 1;
-      if (feed.format === 'rss') rows = rss(first,today);
+      if (feed.format === 'rss') rows = rss(first,today,feed);
       else if(feed.format==='ocds') {
         const json = JSON.parse(first);
         rows = procurement(json,today);
@@ -158,9 +257,25 @@ window.WideSources = (() => {
     cooldowns.set(key,{until:now+(limited?900000:pages?600000:120000),result});
     return result;
   }
-  async function sweep(today, identify) {
-    const feeds = await config();
-    return Promise.all(Object.entries(feeds).map(([key,feed])=>collect(key,feed,today,identify)));
+  async function sweep(today, identify, subscriptions = [], catalogs = []) {
+    const feeds=await config();
+    const catalogResults=await bounded(catalogs,3,async catalog=>{
+      try {
+        const entries=await loadCatalog(catalog.url);
+        return {catalog:{...catalog,entries},health:{name:catalog.url,pages:1,count:entries.length,error:'',rows:[],isCatalog:true}};
+      } catch (error) {
+        return {catalog,health:{name:catalog.url,pages:0,count:0,error:'Refresh failed · retained prior sources',rows:[],isCatalog:true}};
+      }
+    });
+    const subscribed=new Map();
+    const known=new Set(Object.values(feeds).map(feed=>sourceUrl(feed.url)));
+    for (const feed of [...subscriptions,...catalogResults.flatMap(item=>item.catalog.entries||[])]) {
+      if (subscribed.size>=maxSubscriptions) break;
+      const url=sourceUrl(feed.url);
+      if (url && !known.has(url) && !subscribed.has(url)) subscribed.set(url,{...feed,url,format:'rss',subscribed:true});
+    }
+    const results=await bounded([...Object.entries(feeds),...subscribed],8,([key,feed])=>collect(key,feed,today,identify));
+    return {results:[...results,...catalogResults.map(item=>item.health)],catalogs:catalogResults.map(item=>item.catalog)};
   }
   async function interest(article,language, day = new Date()) {
     const topic = short(article,100).replace(/\s+/g,'_');
@@ -187,5 +302,5 @@ window.WideSources = (() => {
     return {topic,language,kind:'interest',value:[...counts.values()].reduce((a,b)=>a+b,0),
       start:start.slice(0,8),end:end.slice(0,8),days:counts.size,url:query,observed:day.toISOString().slice(0,10)};
   }
-  return {sweep,interest};
+  return {sweep,interest,sourceUrl,parseCatalog,loadCatalog,discover,maxSubscriptions,maxCatalogs};
 })();

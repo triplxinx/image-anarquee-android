@@ -4,5 +4,16 @@
   "4culture": {"name":"4Culture","url":"https://www.4culture.org/category/grant-categories/artist-calls/","region":"pnw","language":"en","format":"4culture"},
   "artquest": {"name":"Artquest","url":"https://artquest.org.uk/opportunities/","region":"uk","language":"en","format":"artquest"},
   "acf": {"name":"African Culture Fund","url":"https://www.africanculturefund.net/feed/","region":"africa","language":"fr","format":"rss"},
-  "culture360": {"name":"ASEF culture360","url":"https://culture360.asef.org/opportunities/","region":"global","language":"en","format":"culture360"}
+  "culture360": {"name":"ASEF culture360","url":"https://culture360.asef.org/opportunities/","region":"global","language":"en","format":"culture360"},
+  "artsjobs": {"name":"Arts Jobs (Arts Council England)","url":"https://www.artsjobs.org.uk/rss.xml","region":"uk","language":"en","format":"rss"},
+  "ibermedia": {"name":"Programa Ibermedia","url":"https://www.programaibermedia.com/feed/","region":"latam","language":"es","format":"rss"},
+  "lensculture": {"name":"LensCulture","url":"https://www.lensculture.com/feeds/flipboard.rss","region":"global","language":"en","format":"rss"},
+  "women-photograph": {"name":"Women Photograph","url":"https://www.womenphotograph.com/news?format=rss","region":"global","language":"en","format":"rss"},
+  "scottish-doc": {"name":"Scottish Documentary Institute","url":"https://www.scottishdocinstitute.com/feed/","region":"uk","language":"en","format":"rss"},
+  "cine-latino": {"name":"Cinélatino Toulouse","url":"https://www.cinelatino.fr/feed/","region":"eu","language":"fr","format":"rss"},
+  "film-independent": {"name":"Film Independent","url":"https://www.filmindependent.org/feed/","region":"us","language":"en","format":"rss"},
+  "filmmakers-collab": {"name":"Filmmakers Collaborative","url":"https://filmmakerscollab.org/feed/","region":"us","language":"en","format":"rss"},
+  "filmmaker-mag": {"name":"Filmmaker Magazine","url":"https://filmmakermagazine.com/feed/","region":"us","language":"en","format":"rss"},
+  "nieman-lab": {"name":"Nieman Lab","url":"https://www.niemanlab.org/feed/","region":"us","language":"en","format":"rss"},
+  "artdeadline": {"name":"ArtDeadline","url":"https://artdeadline.com/feed/","region":"global","language":"en","format":"rss"}
 }
