@@ -79,14 +79,15 @@ window.WideNet = (() => {
   const languageNames={en:'English',es:'Español',fr:'Français',pt:'Português',de:'Deutsch',ar:'العربية',ja:'日本語'};
   const today=()=>new Date().toISOString().slice(0,10);
   const evidenceDays=()=>Number(state.capacity.recheck)||7;
-  function status(row) {
+  function relevance(row) {
     const text=normalize([row.title,row.description,row.niche].filter(Boolean).join(' '));
     const cause=matches(text,words(state.cause)), aesthetic=matches(text,words(state.aesthetic));
     const media=matches(text,lanes[row.lane].slice(1));
-    const proof=evidenceState(row,today(),evidenceDays());
-    const plan=production(row,state.capacity,today());
-    return {cause,aesthetic,media,proof,plan,assets:portfolio(row,assets,today()),
-      score:Math.min(cause.length,4)*5+Math.min(aesthetic.length,4)*3+Math.min(media.length,3)*2};
+    return {cause,aesthetic,media,score:Math.min(cause.length,4)*5+Math.min(aesthetic.length,4)*3+Math.min(media.length,3)*2};
+  }
+  function status(row) {
+    return {...relevance(row),proof:evidenceState(row,today(),evidenceDays()),
+      plan:production(row,state.capacity,today()),assets:portfolio(row,assets,today())};
   }
   function closingDate(raw) {
     const parts=/^(\d\d)\/(\d\d)\/(\d{4})$/.exec(raw||'');
@@ -149,6 +150,19 @@ window.WideNet = (() => {
         <div class="row">${button('sweep','Sweep live sources','primary')} ${button('starter','Load starter leads')}</div>
         <p class="small" role="status" data-wide-status></p>
         <details><summary>Source health</summary><ul data-wide-health></ul></details>
+        <details><summary>Manage source subscriptions</summary>
+          <form class="formgrid" data-wide-source>
+            ${field('url','Public HTTPS feed, website or catalog URL','url','maxlength="600" required')}
+            ${select('kind','Source type',{feed:'Find a feed on this site',catalog:'Subscribe to an OPML or JSON catalog'})}
+            ${select('region','Feed region',regions)}${select('language','Feed language',{'':'Unknown',...languageNames})}
+            <button class="quiet" type="submit">Add source</button>
+          </form>
+          <label class="field">Import an OPML or JSON source list
+            <input type="file" accept=".opml,.xml,.json,application/octet-stream" data-wide-source-file>
+          </label>
+          <p class="small" role="status" data-wide-source-status></p>
+          <ul data-wide-source-list></ul>
+        </details>
         <form class="wide-search desk-fields">
           ${select('language','Search language',languageNames)}
           ${select('region','Search region',{global:'Worldwide',...Object.fromEntries(Object.entries(regions).filter(([key])=>key!=='global'))})}
@@ -165,7 +179,7 @@ window.WideNet = (() => {
             ${number('weekly','Weekly creative hours','min="0" max="168" step=".5"')}
             ${number('floor','Default minimum USD per hour','min="0" max="1000000" step=".01"')}
             ${select('recheck','Evidence recheck interval',{3:'3 days',7:'7 days',14:'14 days'})}
-            <label class="wide"><input type="checkbox" name="auto"> Refresh sources daily while Wide Net is open</label>
+            <label class="wide"><input type="checkbox" name="auto"> Refresh sources daily while the dashboard is open</label>
             <button class="quiet" type="submit">Save capacity and schedule</button>
           </form>
           <form class="formgrid" data-wide-reservation>
@@ -256,12 +270,13 @@ window.WideNet = (() => {
       </section>
     </div>`;
 
-  let state={...defaults,rows:[],health:[],ideas:{},capacity:{weekly:0,floor:0,recheck:7,commitments:[],auto:false}};
-  let root, busy=false, editing='', assets=[], legacyCallback, timer, lastAutoAttempt=0;
+  let state={...defaults,rows:[],health:[],ideas:{},subscriptions:[],catalogs:[],capacity:{weekly:0,floor:0,recheck:7,commitments:[],auto:false}};
+  let root, busy=false, editing='', assets=[], legacyCallback, lastAutoAttempt=0;
   let filter='all', regionFilter='', languageFilter='', editingIdea='', assetOverrides={pinnedAssets:[],excludedAssets:[]};
   try {
     const saved=JSON.parse(localStorage.getItem(storageKey));
-    if(Array.isArray(saved?.rows))state={...state,...saved,capacity:{...state.capacity,...saved.capacity},
+    if(Array.isArray(saved?.rows))state={...state,...saved,
+      subscriptions:Array.isArray(saved.subscriptions)?saved.subscriptions:[],catalogs:Array.isArray(saved.catalogs)?saved.catalogs:[],capacity:{...state.capacity,...saved.capacity},
       rows:saved.rows.filter(row=>row&&Object.hasOwn(lanes,row.lane)&&link(row.url))};
   } catch {}
   const q=selector=>root?.querySelector(selector);
@@ -417,7 +432,7 @@ window.WideNet = (() => {
     fill(row);render();notify('Brief saved.');
   }
   const sourceRegion={'Grants.gov':'us','EU TED':'eu','On the Move':'global'};
-  function ingest(rawRows, health) {
+  function ingest(rawRows, health, catalogs) {
     const rows=state.rows.slice();
     const byUrl=new Map(rows.map((row,i)=>[row.url,i]));
     const byKey=new Map(rows.flatMap((row,i)=>row.providerKey?[[row.source+'|'+row.providerKey,i]]:[]));
@@ -438,7 +453,8 @@ window.WideNet = (() => {
         language:Object.hasOwn(languageNames,raw.language)?raw.language:source==='Grants.gov'?'en':'',
         niche:String(raw.niche||'').slice(0,300),providerSnapshot:fields,seenAt:today()});
     }
-    for(const incoming of candidates.values()) {
+    const ranked=[...candidates.values()].map(row=>[row,relevance(row).score]).sort((a,b)=>b[1]-a[1]);
+    for(const [incoming] of ranked) {
       const {providerSnapshot:snapshot}=incoming;
       const key=incoming.providerKey?incoming.source+'|'+incoming.providerKey:'';
       const index=byUrl.get(incoming.url)??byKey.get(key);
@@ -470,9 +486,11 @@ window.WideNet = (() => {
       if(key)byKey.set(key,index);
       rows[index]=next;
     }
-    const next={...state,rows,...(health?{health,lastSweep:health.some(x=>x.pages)?today():state.lastSweep}: {})};
+    const next={...state,rows,catalogs:catalogs||state.catalogs,
+      ...(health?{health,lastSweep:health.some(x=>x.pages&&!x.isCatalog)?today():state.lastSweep}: {})};
     if(!persist(next))return;
     render();
+    renderSources();
     notify(added+' new candidates · '+changed+' with evidence changes'+(rows.length>=400?' · Shortlist full':''));
   }
   function receive(result) {
@@ -497,12 +515,16 @@ window.WideNet = (() => {
     if(q('[data-wide-sweep]'))q('[data-wide-sweep]').disabled=true;
     notify('Searching and rechecking public sources…');
     try {
-      const [legacy,extra]=await Promise.allSettled([legacySweep(),window.WideSources.sweep(today(),identifyLane)]);
+      const catalogs=state.catalogs.slice();
+      const [legacy,extra]=await Promise.allSettled([legacySweep(),
+        window.WideSources.sweep(today(),identifyLane,state.subscriptions,catalogs)]);
       const initial=legacy.status==='fulfilled'?legacy.value:{rows:[]};
-      const additional=extra.status==='fulfilled'?extra.value:[{name:'Additional feeds',pages:0,error:'Unavailable',rows:[]}];
+      const additional=extra.status==='fulfilled'?extra.value.results:[{name:'Additional feeds',pages:0,error:'Unavailable',rows:[]}];
+      const refreshed=new Map((extra.value?.catalogs||[]).map((item,i)=>[catalogs[i],item]));
       const health=[...(initial.health||[{name:'Core sources',pages:initial.rows?.length?1:0,count:initial.rows?.length||0,error:initial.summary||''}]),...additional]
         .map(({rows,...item})=>({...item,date:today()}));
-      ingest([...(initial.rows||[]),...additional.flatMap(item=>item.rows)],health);
+      ingest([...(initial.rows||[]),...additional.flatMap(item=>item.rows)],health,
+        state.catalogs.map(item=>refreshed.get(item)||item));
     } catch (error) {notify(error.message||'Source sweep failed. Saved results are retained.');
     } finally {
       busy=false;
@@ -510,7 +532,7 @@ window.WideNet = (() => {
     }
   }
   function recheck() {
-    if(!root?.isConnected||document.hidden)return;
+    if(document.hidden)return;
     render();
     if(state.capacity.auto && state.lastSweep!==today() && (!lastAutoAttempt || Date.now()-lastAutoAttempt>=3600000)){
       lastAutoAttempt=Date.now();void sweep();
@@ -654,8 +676,78 @@ window.WideNet = (() => {
     }
     notify('Opened in Workdesk.');
   }
+  const sourceStatus=message=>writeStatus('[data-wide-source-status]',message);
+  function renderSources() {
+    const target=q('[data-wide-source-list]');
+    if (!target) return;
+    target.replaceChildren(...[['feeds',state.subscriptions],['catalogs',state.catalogs]].flatMap(([group,items])=>
+      items.map(item=>{
+        const li=document.createElement('li');
+        li.textContent=(item.name||item.url)+(group==='catalogs'?' · '+(item.entries?.length||0)+' feeds in catalog':'')+' ';
+        const remove=document.createElement('button');
+        remove.type='button';
+        remove.className='quiet';
+        remove.textContent='Remove';
+        remove.setAttribute('aria-label','Remove source '+(item.name||item.url));
+        remove.onclick=()=>{
+          const key=group==='feeds'?'subscriptions':'catalogs';
+          if (persist({...state,[key]:state[key].filter(source=>source.url!==item.url)})) renderSources();
+        };
+        li.append(remove);
+        return li;
+      })));
+  }
+  function importFeeds(entries) {
+    const existing=new Map(state.subscriptions.map(item=>[item.url,item]));
+    const before=existing.size;
+    for (const item of entries) {
+      if (existing.size>=window.WideSources.maxSubscriptions) break;
+      if (!existing.has(item.url)) existing.set(item.url,item);
+    }
+    if (!persist({...state,subscriptions:[...existing.values()]})) return false;
+    renderSources();
+    sourceStatus((existing.size-before)+' feeds added · '+existing.size+' saved individually.');
+    return existing.size>before;
+  }
+  async function addSource(event) {
+    event.preventDefault();
+    const form=event.currentTarget, button=form.querySelector('button');
+    const api=window.WideSources, url=api.sourceUrl(value(form,'url')), kind=value(form,'kind');
+    if (!url) {sourceStatus('Enter a public HTTPS URL.');return;}
+    button.disabled=true;
+    sourceStatus('Checking source…');
+    try {
+      if (kind==='catalog') {
+        if (state.catalogs.some(item=>item.url===url)) {sourceStatus('Already subscribed to this catalog.');return;}
+        if (state.catalogs.length>=api.maxCatalogs) {sourceStatus('Remove a catalog before adding another.');return;}
+        const entries=await api.loadCatalog(url);
+        if (!persist({...state,catalogs:[...state.catalogs,{url,entries}]})) return;
+        renderSources();
+        sourceStatus('Catalog subscribed · '+entries.length+' feeds found.');
+      } else {
+        const entries=await api.discover(url);
+        if (!importFeeds(entries.map(item=>({...item,region:value(form,'region'),language:value(form,'language')})))) return;
+      }
+      form.reset();
+      if (!busy) void sweep();
+    } catch(error) {
+      sourceStatus(error.message||'Could not reach this source.');
+    } finally {button.disabled=false;}
+  }
+  async function importSourceFile(event) {
+    const input=event.currentTarget, file=input.files?.[0];
+    input.value='';
+    if (!file) return;
+    if (file.size>256*1024) {sourceStatus('Source lists are limited to 256 KB.');return;}
+    try {
+      if (importFeeds(window.WideSources.parseCatalog(await file.text())) && !busy) void sweep();
+    } catch(error) {sourceStatus(error.message||'Could not read this source list.');}
+  }
   function bind(rootNode) {
     const form=q('[data-wide-editor]');
+    q('[data-wide-source]').onsubmit=event=>void addSource(event);
+    q('[data-wide-source-file]').onchange=event=>void importSourceFile(event);
+    renderSources();
     form.onsubmit=saveBrief;
     form.oninput=event=>updatePlan(form,['title','description','niche','lane'].includes(event.target.name));
     const profile=q('[data-wide-profile]');
@@ -747,11 +839,6 @@ window.WideNet = (() => {
     fill(currentBrief(editing));
     render();
     fillIdea(editingIdea);
-    clearInterval(timer);
-    timer=setInterval(()=>{
-      if(!node.isConnected){clearInterval(timer);return;}
-      recheck();
-    },60000);
     void window.ArchiveIntake.wideAssets().then(list=>{
       if(node!==root||!node.isConnected)return;
       assets=list.map(asset=>({...asset,tags:{subjects:words(asset.subjects),styles:words(asset.styles)}}));
@@ -762,6 +849,8 @@ window.WideNet = (() => {
     recheck();
   }
   document.addEventListener('visibilitychange',recheck);
+  setInterval(recheck,60000);
+  setTimeout(recheck,0);
   return {async validateCuration(topic,terms){const tokens=new Set(String(terms).toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)||[]);const briefs=state.rows.filter(row=>verifiedBrief(row.url)).map(row=>({row,hits:[...tokens].filter(t=>String(row.title+' '+row.description+' '+row.niche).toLowerCase().includes(t))})).filter(x=>x.hits.length).sort((a,b)=>b.hits.length-a.hits.length).slice(0,12).map(({row,hits})=>({title:row.title,url:row.url,organizer:row.organizer,hits,checked:status(row).proof.checked,competitionMeasured:status(row).proof.measured,competitionCount:status(row).proof.measured?status(row).proof.observed:null,competitionSource:row.competitionSource}));let interest=null,error='';if(topic)try{interest=await getInterest(topic,'en');}catch(e){error=e.message;}return {checked:new Date().toISOString(),briefs,interest,error};},getBrief:currentBrief,currentDemandTitles:()=>Object.entries(state.ideas).filter(([url,idea])=>verifiedBrief(url)&&market(idea,today())).map(([,idea])=>idea.title),markup,mount,receive,verifiedBrief,ideaFor,directBuy(url){
     const row=verifiedBrief(url), idea=ideaFor(url);
     return row&&eligibleIdea(idea,row,today(),evidenceDays())&&recent(today(),idea.buyChecked,evidenceDays())?link(idea.buy):'';

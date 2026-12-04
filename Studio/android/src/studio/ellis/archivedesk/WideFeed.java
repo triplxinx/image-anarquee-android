@@ -54,6 +54,10 @@ final class WideFeed {
 
     WebResourceResponse respond(AssetManager assets, Uri request) {
         try {
+            if ("subscribed".equals(request.getQueryParameter("source"))) {
+                String url = request.getQueryParameter("url");
+                return response(200, "OK", WideNetScout.request(PublicSourceConnection.open(url), null));
+            }
             String url = address(assets, request);
             if (url == null) return response(400, "Bad Request", "");
             return response(200, "OK", WideNetScout.request(url, null));

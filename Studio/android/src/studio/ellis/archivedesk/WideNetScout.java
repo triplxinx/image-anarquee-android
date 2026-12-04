@@ -187,7 +187,10 @@ final class WideNetScout {
     }
 
     static String request(String address, JSONObject body) throws IOException {
-        HttpsURLConnection connection = (HttpsURLConnection)new URL(address).openConnection();
+        return request((HttpsURLConnection)new URL(address).openConnection(), body);
+    }
+
+    static String request(HttpsURLConnection connection, JSONObject body) throws IOException {
         try {
             connection.setConnectTimeout(5500);
             connection.setReadTimeout(5500);
