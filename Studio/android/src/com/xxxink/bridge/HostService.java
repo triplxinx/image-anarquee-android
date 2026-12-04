@@ -6,6 +6,7 @@ import java.io.*;
 import java.util.*;
 import fi.iki.elonen.NanoHTTPD;
 public class HostService extends Service {
+ static final String RESTART = "com.xxxink.bridge.RESTART_HOST";
  static volatile boolean running=false;
  public static boolean isRunning(){return running;}
  NanoHTTPD server;
@@ -13,9 +14,19 @@ public class HostService extends Service {
  public int onStartCommand(Intent i,int f,int id){
  if(i==null||"stop".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
  NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("host","Website hosting",NotificationManager.IMPORTANCE_LOW));
- PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,HostService.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
- startForeground(8080,new Notification.Builder(this,"host").setSmallIcon(android.R.drawable.ic_menu_share).setContentTitle("XXX!NK Pocket Host").setContentText("Local web server on port 8087").setOngoing(true).addAction(0,"Stop",stop).build());
- if(server!=null)return START_NOT_STICKY;
+ PendingIntent controls=HostControlActivity.action(this,HostControlActivity.CONTROLS,310);
+ PendingIntent pause=HostControlActivity.action(this,HostControlActivity.PAUSE,311);
+ PendingIntent stop=HostControlActivity.action(this,HostControlActivity.STOP,312);
+ startForeground(8080,new Notification.Builder(this,"host")
+     .setSmallIcon(android.R.drawable.ic_menu_share).setContentTitle("XXX!NK Pocket Host")
+     .setContentText("Local website · port 8087").setContentIntent(controls).setOngoing(true)
+     .addAction(0,"Controls",controls).addAction(0,"Pause public",pause).addAction(0,"Stop",stop).build());
+ if(server!=null){
+  if(!RESTART.equals(i.getAction()))return START_NOT_STICKY;
+  running=false;
+  server.stop();
+  server=null;
+ }
  String path=getSharedPreferences("host",0).getString("root","");
  if(path.isEmpty()){stopSelf();return START_NOT_STICKY;}
  final File root=new File(path);

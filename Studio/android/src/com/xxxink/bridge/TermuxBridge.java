@@ -19,6 +19,8 @@ final class TermuxBridge {
  try{a.startService(i);}catch(Exception e){SuperpowerResult.finish(a,request,null,"Termux request failed: "+e.getMessage());}
  }
  static final String CHECK="command -v cloudflared; command -v php; command -v tmux; tmux has-session -t '=777-tunnel' 2>/dev/null && echo 'Tunnel session exists' || echo 'Tunnel session absent'";
- static final String START="test -s \"$HOME/.config/777-host/tunnel.token\" || { echo 'Configure token in Termux first'; exit 1; }; tmux has-session -t '=777-tunnel' 2>/dev/null || tmux new-session -d -s 777-tunnel 'cloudflared tunnel --no-autoupdate run --token-file \"$HOME/.config/777-host/tunnel.token\"'; tmux has-session -t '=777-tunnel'";
+ private static final String TUNNEL_READY="command -v cloudflared >/dev/null && command -v tmux >/dev/null && test -s \"$HOME/.config/777-host/tunnel.token\" || { echo 'Install the Hosting Engine and configure the tunnel token in Termux first'; exit 1; }; ";
+ static final String START=TUNNEL_READY+"tmux has-session -t '=777-tunnel' 2>/dev/null || tmux new-session -d -s 777-tunnel 'cloudflared tunnel --no-autoupdate run --token-file \"$HOME/.config/777-host/tunnel.token\"'; tmux has-session -t '=777-tunnel'";
+ static final String RESTART=TUNNEL_READY+"tmux kill-session -t '=777-tunnel' 2>/dev/null || true; "+START;
  static final String STOP="tmux kill-session -t '=777-tunnel' 2>/dev/null || true; echo 'Dedicated tunnel stopped'";
 }

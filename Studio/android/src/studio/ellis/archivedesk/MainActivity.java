@@ -122,6 +122,7 @@ public final class MainActivity extends Activity {
         browser.addJavascriptInterface(new ExportBridge(), "ArchiveNative");
         SafeWindow.setContent(this, browser);
         if (saved == null || browser.restoreState(saved) == null) browser.loadUrl(HOME);
+        if (saved == null) com.xxxink.bridge.HostControlActivity.startOnLaunch(this);
     }
 
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);}

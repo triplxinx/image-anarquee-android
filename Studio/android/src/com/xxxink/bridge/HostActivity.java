@@ -29,7 +29,7 @@ public class HostActivity extends Activity {
  
  button(tools,"?",()->new AlertDialog.Builder(this).setMessage("Only imported public website files are served. PHP is not executed. Keep the phone online. A separate authenticated tunnel must connect your domain to 127.0.0.1:8087.").setPositiveButton("OK",null).show());
  if(root()==null)initializeDefaultSite();
- if(!handleWidgetToggle(getIntent())&&root()!=null&&!setupOnly()&&b==null)startHost();
+ if(!handleHostControl(getIntent())&&root()!=null&&!setupOnly()&&b==null)startHost();
  else if(root()!=null){if(HostService.running)refresh();else status.setText("Local website files ready. Use Start to preview them.");}
  if(b==null){
   handleShare(getIntent());
@@ -50,22 +50,46 @@ public class HostActivity extends Activity {
  @Override protected void onNewIntent(Intent i){
   super.onNewIntent(i);
   setIntent(i);
-  if(!handleWidgetToggle(i))handleShare(i);
+  if(!handleHostControl(i))handleShare(i);
  }
 
- private boolean handleWidgetToggle(Intent intent){
-  if(!(this instanceof HostControlActivity)||!intent.getBooleanExtra("widget_toggle",false))return false;
+ private boolean handleHostControl(Intent intent){
+  if(!(this instanceof HostControlActivity))return false;
+  String action=intent.getAction();
+  if(HostControlActivity.CONTROLS.equals(action)){
+   intent.setAction(null);
+   hostingPanel();
+   return true;
+  }
+  if(HostControlActivity.STOP.equals(action)||HostControlActivity.PAUSE.equals(action)){
+   intent.setAction(null);
+   if(HostControlActivity.STOP.equals(action))stopHosting(false);else pausePublic();
+   return true;
+  }
+  if(!intent.getBooleanExtra("widget_toggle",false))return false;
   intent.removeExtra("widget_toggle");
   if(HostService.running)stopHosting(false);else startHosting();
   return true;
  }
 
+ private android.content.SharedPreferences hostingSettings(){return getSharedPreferences("host",0);}
+
+ private void pausePublic(){
+  hostingSettings().edit().putBoolean("public_paused",true).apply();
+  requestTunnel(TermuxBridge.STOP);
+ }
+
+ private void startPublic(boolean restart){
+  if(!startHost(restart))return;
+  hostingSettings().edit().putBoolean("public_paused",false).apply();
+  requestTunnel(restart?TermuxBridge.RESTART:TermuxBridge.START);
+ }
  private boolean startTunnelWithWebsite(){
   return getSharedPreferences("host",0).getBoolean("start_with_tunnel",false);
  }
 
  private void startHosting(){
-  if(startHost()&&startTunnelWithWebsite())requestTunnel(TermuxBridge.START);
+  if(startHost()&&startTunnelWithWebsite()&&!hostingSettings().getBoolean("public_paused",false))requestTunnel(TermuxBridge.START);
  }
 
  private void stopHosting(boolean forceTunnel){
@@ -79,10 +103,10 @@ public class HostActivity extends Activity {
   if(!TermuxBridge.permitted(this))return;
   pendingTunnelCommand=null;
   if(!TermuxBridge.CHECK.equals(command)){
-   getSharedPreferences("host",0).edit().putBoolean("tunnel_requested",TermuxBridge.START.equals(command)).apply();
+   getSharedPreferences("host",0).edit().putBoolean("tunnel_requested",!TermuxBridge.STOP.equals(command)).apply();
   }
   TermuxBridge.run(this,command);
-  status.setText(TermuxBridge.START.equals(command)
+  status.setText((TermuxBridge.START.equals(command)||TermuxBridge.RESTART.equals(command))
       ?"Tunnel start requested. Check the public site or open Terminal for the result."
       :"Termux request sent. Open Terminal for the result.");
  }
@@ -97,22 +121,30 @@ public class HostActivity extends Activity {
  }
 
  void hostingPanel(){
-  String setting=startTunnelWithWebsite()?"Turn off tunnel with website":"Start tunnel with website";
-  String[] options={"Start website and tunnel","Stop website and tunnel",setting,"Check Termux dependencies",
-      "Open command console","Open public website"};
-  new AlertDialog.Builder(this).setTitle("777.xxxink.xyz").setItems(options,(dialog,choice)->{
+  String paired=startTunnelWithWebsite()?"Turn off tunnel with website":"Start tunnel with website";
+  boolean launch=hostingSettings().getBoolean("start_on_launch",false);
+  String[] options={"Start / resume website and tunnel","Restart website and tunnel","Pause public access",
+      "Stop website and tunnel",paired,launch?"Turn off start when app opens":"Start when app opens",
+      "Check Termux dependencies","Open Termux console","Open public website"};
+  new AlertDialog.Builder(this).setTitle("777 Hosting controls").setItems(options,(dialog,choice)->{
    switch(choice){
-    case 0: if(startHost())requestTunnel(TermuxBridge.START);break;
-    case 1: stopHosting(true);break;
-    case 2:
+    case 0: startPublic(false);break;
+    case 1: startPublic(true);break;
+    case 2: pausePublic();break;
+    case 3: stopHosting(true);break;
+    case 4:
      if(startTunnelWithWebsite())setTunnelPreference(false);
      else new AlertDialog.Builder(this).setTitle("Start tunnel with website?")
-      .setMessage("Start and Stop in this app, the 777 Server Switch, and the Quick Settings tile can control the dedicated Termux tunnel. Configure its token and its public route first. The local server listens on 127.0.0.1:8087.")
+      .setMessage("The website controls, home-screen widget and Quick Settings tile can control the dedicated Termux tunnel. Configure its token and public route first. The local site listens on 127.0.0.1:8087.")
       .setNegativeButton("Cancel",null).setPositiveButton("Enable",(d,w)->setTunnelPreference(true)).show();
      break;
-    case 3: requestTunnel(TermuxBridge.CHECK);break;
-    case 4: startActivity(new Intent(this,TerminalActivity.class));break;
-    case 5: startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://777.xxxink.xyz")));break;
+    case 5:
+     hostingSettings().edit().putBoolean("start_on_launch",!launch).apply();
+     status.setText(launch?"Automatic startup disabled":"Automatic startup enabled for the next fresh app launch");
+     break;
+    case 6: requestTunnel(TermuxBridge.CHECK);break;
+    case 7: startActivity(new Intent(this,TerminalActivity.class));break;
+    case 8: startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://777.xxxink.xyz")));break;
    }
   }).show();
  }
@@ -140,10 +172,13 @@ public class HostActivity extends Activity {
  }
  File root(){String p=getSharedPreferences("host",0).getString("root","");return p.isEmpty()?null:new File(p);}
  void refresh(){preview.loadUrl("http://127.0.0.1:8087/");}
- boolean startHost(){
+ boolean startHost(){return startHost(false);}
+ boolean startHost(boolean restart){
   if(busy){status.setText("Wait for the current website operation to finish.");return false;}
   if(root()==null){status.setText("Import your public Webspace ZIP first.");return false;}
-  startForegroundService(new Intent(this,HostService.class));
+  Intent service = new Intent(this,HostService.class);
+  if(restart)service.setAction(HostService.RESTART);
+  startForegroundService(service);
   status.setText("Local hosting requested. Verify public access separately.");
   preview.postDelayed(()->refresh(),900);
   return true;
