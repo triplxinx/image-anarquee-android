@@ -157,7 +157,31 @@ window.AlbumCurator=(()=>{
       q('manufacture').onclick=()=>work(async()=>{const qc=checkProduction();if(qc.errors.length)throw Error('QC_PREFLIGHT: '+qc.errors.join('; '));const title=q('product-title').value.trim()||s.genome?.concept||a.name;const opts=productionOptions();let product=await CurationManufacture.manufacture(s.picks,s.genome,title,q('product-format').value,report,opts);if(s.deliverable.package)product=await DeliverableGenome.packageProduct(product,{deliverable:qc.genome,curation:s.genome,format:q('product-format').value,title},qc,s.picks,opts);await CurationManufacture.save(product);report('Private deliverable generated; complete the save dialog. No publication.');});
       q('product-desk').onclick=()=>work(async()=>{const chosen=s.picks.filter(p=>p.chosen);if(!chosen.length)throw Error('Select images first.');const title=q('product-title').value.trim()||s.genome?.concept||a.name;const notes=[CurationGenome.describe(s.genome),'Format: '+q('product-format').value,'Selected images: '+chosen.map(p=>p.row.name).join(', '),'Evidence: '+(s.niche?.briefs||[]).map(b=>b.title+' '+b.url).join('; '),'Rights and source resolution require review before commercial delivery.'].join('\n').slice(0,3000);const row={id:crypto.randomUUID(),name:title,kind:'prospect',category:q('product-format').value==='html'?'landing':'design',verified:false,approval:'draft',notes,quoteScope:'Prepare '+q('product-format').value+' using '+chosen.length+' selected images.',assetSelection:chosen.map(p=>p.row.saved).filter(Boolean).join(',')};if(!window.ArchiveWorkdesk.addCampaign(row))throw Error('Workdesk save failed');location.hash='workdesk';});
       q('cluster').onclick=()=>work(async()=>{const limit=Math.max(0,Math.min(16,Number(q('distance').value)||0));const groups=await CurationManufacture.cluster(s.rows,limit,report);for(const [i,g] of groups.entries())for(const row of g){row.group='visual-'+i;await persistRow(a.id,row);}q('cluster-result').textContent=groups.length+' visual groups · '+groups.filter(g=>g.length>1).length+' groups with similar images. No photos deleted.';report('Visual groups saved; curate again to diversify selections.');});
-      function showReceipts(){const box=q('gallery-receipts');box.replaceChildren();for(const {row} of s.picks){const r=row.receipt;if(!r)continue;const line=document.createElement('p');line.textContent=row.name+' — '+(r.written?'Stored':'Not stored')+' · '+(r.localVerified?'Local HTTP verified':'Local HTTP unverified')+' · '+(r.publicVerified?'Public HTTP verified':'Public HTTP unverified')+(r.error?' · '+r.error:'');box.append(line);if(r.publicVerified&&r.path){const link=document.createElement('a');link.href='https://777.xxxink.xyz'+r.path;link.textContent='Open verified image';box.append(link);}}}
+      function showReceipts(){
+        const box=q('gallery-receipts'), linked=new Set();
+        box.replaceChildren();
+        for(const {row} of s.picks){
+          const r=row.receipt;
+          if(!r)continue;
+          const line=document.createElement('p');
+          line.textContent=row.name+' — '+(r.written?'Stored':'Not stored')+' · '+(r.localVerified?'Local HTTP verified':'Local HTTP unverified')+' · '+(r.publicVerified?'Public HTTP verified':'Public HTTP unverified')+(r.error?' · '+r.error:'');
+          box.append(line);
+          if(!r.publicVerified||!r.path)continue;
+          const image=document.createElement('a');
+          image.href='https://777.xxxink.xyz'+r.path;
+          image.textContent='Open verified image';
+          line.append(' · ',image);
+          if(typeof r.album==='string'&&r.album&&!linked.has(r.album)){
+            linked.add(r.album);
+            const gallery=document.createElement('a');
+            const url=new URL('https://777.xxxink.xyz/');
+            url.search=new URLSearchParams({page:'gallery',collection:'galleries/'+r.album});
+            gallery.href=url.href;
+            gallery.textContent='Open album gallery';
+            line.append(' · ',gallery);
+          }
+        }
+      }
       q('verify-gallery').onclick=()=>work(async()=>{if(!android||!window.ArchiveNative?.verify777GalleryReceipt)throw Error('Native receipt verification unavailable. Use the website gallery directly.');let verified=0;for(const {row} of s.picks.filter(p=>p.chosen)){if(!row.receipt?.written)continue;const r=JSON.parse(ArchiveNative.verify777GalleryReceipt(row.receipt.path,row.receipt.hash));Object.assign(row.receipt,r);await persistRow(a.id,row);if(r.publicVerified)verified++;showReceipts();}report(verified+' public image links verified. Gallery presentation still requires visual review.');});
       function update(){
         q('fields').disabled=s.busy||!s.restored;q('rank').disabled=s.busy||!s.rows.length;

@@ -82,7 +82,7 @@ public class HostService extends Service {
  if("catalog".equals(action)){org.json.JSONArray all=PhpCompat.catalog(assets),out=new org.json.JSONArray();int offset=0;try{offset=Math.max(0,Integer.parseInt(q.get("offset")));}catch(Exception ignored){}for(int i=offset;i<all.length()&&i-offset<24;i++)out.put(all.get(i));return PhpCompat.json(out);}
  if("media".equals(action)){org.json.JSONArray all=PhpCompat.catalog(assets);String wanted=q.get("id");uri=null;for(int i=0;i<all.length();i++){org.json.JSONObject a=all.getJSONObject(i);if(a.getString("id").equals(wanted)){uri=android.net.Uri.decode(a.getString("url"));break;}}if(uri==null)return newFixedLengthResponse(Response.Status.NOT_FOUND,"text/plain","Media not found");}
  else if(action!=null&&!action.isEmpty())return newFixedLengthResponse(Response.Status.NOT_FOUND,"text/plain","Endpoint not implemented");
- else return PhpCompat.page(root,page==null||!Arrays.asList("home","gallery","archive","cinema","text","tools").contains(page)?"home":page,assets,getSharedPreferences("host",0).getBoolean("public_large_files",false));
+ else return PhpCompat.page(root,page==null||!Arrays.asList("home","gallery","archive","cinema","text","tools").contains(page)?"home":page,assets,getSharedPreferences("host",0).getBoolean("public_large_files",false),q);
  }}
  
  if("/_pocket/widgets.js".equals(uri)){try(InputStream in=getAssets().open("pocket-widgets.js")){return newFixedLengthResponse(Response.Status.OK,"application/javascript",new String(readStream(in),java.nio.charset.StandardCharsets.UTF_8));}}
