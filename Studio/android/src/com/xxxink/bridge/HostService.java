@@ -42,6 +42,18 @@ public class HostService extends Service {
  try{
  String uri=s.getUri();
  if(uri==null||uri.indexOf(0)>=0||uri.indexOf(92)>=0)return denied();
+ if (uri.startsWith(HostingConnection.PREFIX)) {
+  String authority=s.getHeaders().get("host");
+  boolean local="127.0.0.1:8087".equals(authority);
+  boolean publicActive="777.xxxink.xyz".equalsIgnoreCase(authority)
+      && !getSharedPreferences("host",0).getBoolean("public_paused",false);
+  if (s.getMethod()==Method.GET && (local || publicActive) && HostingConnection.accepts(uri)) {
+   Response proof=newFixedLengthResponse(Response.Status.NO_CONTENT,"text/plain","");
+   proof.addHeader("Cache-Control","private, no-store");
+   return proof;
+  }
+  return SecretShareHttp.unavailable();
+ }
  if (SecretShareHttp.handles(uri)) {
   if (getSharedPreferences("host",0).getBoolean("public_paused",false)) return SecretShareHttp.unavailable();
   return SecretShareHttp.serve(SecretShares.in(getFilesDir()), s);

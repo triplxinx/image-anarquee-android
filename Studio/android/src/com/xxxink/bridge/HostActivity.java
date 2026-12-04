@@ -24,7 +24,7 @@ public class HostActivity extends Activity {
  LinearLayout bar=new LinearLayout(this);android.widget.HorizontalScrollView nav=new android.widget.HorizontalScrollView(this);nav.addView(bar);l.addView(nav);button(bar,"Website",()->refresh());button(bar,"Visual edit",()->VisualEditor.open(this));button(bar,"Digital Foundry",()->startActivity(new Intent(this,FoundryActivity.class)));button(bar,"Files",()->files(root()));button(bar,"Galleries",()->chooseGallery());button(bar,"Large files",()->largeFiles());button(bar,"Widgets",()->WidgetRegistry.show(this));button(bar,"Link folder",()->PublishQueue.choose(this));button(bar,"Queue folder",()->PublishQueue.stage(this));button(bar,"Publish queue",()->PublishQueue.publish(this));button(bar,"Print",()->printPage());button(bar,"Mini preview",()->miniPreview());
  LinearLayout tools=new LinearLayout(this);android.widget.HorizontalScrollView controls=new android.widget.HorizontalScrollView(this);controls.addView(tools);l.addView(controls);
  button(tools,"Import Webspace ZIP",()->{if(setupOnly()&&HostService.running){status.setText("Stop local hosting before replacing its website files.");return;}Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});
- button(tools,"Start",()->startHosting());button(tools,"777 Hosting",()->hostingPanel());button(tools,"Terminal",()->startActivity(new Intent(this,TerminalActivity.class)));
+ button(tools,"Start",()->startHosting());button(tools,"777 Hosting",()->hostingPanel());button(tools,"Connect 777",()->openConnectionSetup());button(tools,"Terminal",()->startActivity(new Intent(this,TerminalActivity.class)));
  button(tools,"Stop",()->stopHosting(false));
  
  button(tools,"?",()->new AlertDialog.Builder(this).setMessage("Only imported public website files are served. PHP is not executed. Keep the phone online. A separate authenticated tunnel must connect your domain to 127.0.0.1:8087.").setPositiveButton("OK",null).show());
@@ -120,12 +120,14 @@ public class HostActivity extends Activity {
   else status.setText("Termux command permission was not granted. Local hosting is separate.");
  }
 
+ private void openConnectionSetup(){startActivity(new Intent(this,HostingSetupActivity.class));}
+
  void hostingPanel(){
   String paired=startTunnelWithWebsite()?"Turn off tunnel with website":"Start tunnel with website";
   boolean launch=hostingSettings().getBoolean("start_on_launch",false);
   String[] options={"Start / resume website and tunnel","Restart website and tunnel","Pause public access",
       "Stop website and tunnel",paired,launch?"Turn off start when app opens":"Start when app opens",
-      "Check Termux dependencies","Open Termux console","Open public website","Manage private file shares"};
+      "Check Termux dependencies","Open Termux console","Open public website","Manage private file shares","Set up and check connection"};
   new AlertDialog.Builder(this).setTitle("777 Hosting controls").setItems(options,(dialog,choice)->{
    switch(choice){
     case 0: startPublic(false);break;
@@ -146,6 +148,7 @@ public class HostActivity extends Activity {
     case 7: startActivity(new Intent(this,TerminalActivity.class));break;
     case 8: startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://777.xxxink.xyz")));break;
     case 9: startActivity(new Intent(this,SecretShareActivity.class));break;
+    case 10: openConnectionSetup();break;
    }
   }).show();
  }

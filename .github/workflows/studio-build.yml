@@ -2,7 +2,7 @@ name: Build iMAG3 Studio
 
 on:
   push:
-    branches: [777-digital-foundry-experimental]
+    branches: [777-digital-foundry-experimental, release/777-unified]
   pull_request:
     branches: [main]
   workflow_dispatch:
