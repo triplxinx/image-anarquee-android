@@ -6,10 +6,18 @@ import java.io.*;
 import java.util.*;
 import fi.iki.elonen.NanoHTTPD;
 public class HostService extends Service {
+ static final String START_SHARING = "com.xxxink.bridge.START_PRIVATE_SHARE";
  static final String RESTART = "com.xxxink.bridge.RESTART_HOST";
  static volatile boolean running=false;
  public static boolean isRunning(){return running;}
  NanoHTTPD server;
+ final Handler shareCleanup = new Handler(Looper.getMainLooper());
+ final Runnable pruneShares = new Runnable() {
+  @Override public void run() {
+   try { SecretShares.in(getFilesDir()).prune(); } catch (IOException ignored) {}
+   shareCleanup.postDelayed(this, 30000);
+  }
+ };
  public IBinder onBind(Intent i){return null;}
  public int onStartCommand(Intent i,int f,int id){
  if(i==null||"stop".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
@@ -28,14 +36,20 @@ public class HostService extends Service {
   server=null;
  }
  String path=getSharedPreferences("host",0).getString("root","");
- if(path.isEmpty()){stopSelf();return START_NOT_STICKY;}
- final File root=new File(path);
+ if(path.isEmpty()&&!START_SHARING.equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
  server=new NanoHTTPD("127.0.0.1",8087){
  public Response serve(IHTTPSession s){
  try{
- if(s.getMethod()!=Method.GET&&s.getMethod()!=Method.HEAD)return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED,"text/plain","Read only");
  String uri=s.getUri();
  if(uri==null||uri.indexOf(0)>=0||uri.indexOf(92)>=0)return denied();
+ if (SecretShareHttp.handles(uri)) {
+  if (getSharedPreferences("host",0).getBoolean("public_paused",false)) return SecretShareHttp.unavailable();
+  return SecretShareHttp.serve(SecretShares.in(getFilesDir()), s);
+ }
+ if(s.getMethod()!=Method.GET&&s.getMethod()!=Method.HEAD)return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED,"text/plain","Read only");
+ String siteRoot=getSharedPreferences("host",0).getString("root","");
+ if(siteRoot.isEmpty())return newFixedLengthResponse(Response.Status.NOT_FOUND,"text/plain","Website unavailable");
+ File root=new File(siteRoot);
  String normalized=uri.toLowerCase(Locale.ROOT);
  if(Arrays.asList("/_pocket/mobile.css","/_pocket/mobile.js","/_pocket/header.mp4","/_pocket/header.webp").contains(uri)){
  String asset=uri.substring("/_pocket/".length());
@@ -79,9 +93,9 @@ public class HostService extends Service {
  void index(File f,File root,org.json.JSONArray a,int depth)throws Exception{if(depth>8||a.length()>=2000||f.getName().startsWith(".")||!f.getCanonicalPath().startsWith(root.getCanonicalPath()+File.separator))return;String n=f.getName().toLowerCase(Locale.ROOT);if(Arrays.asList("private","drafts","credentials","secrets","config","revisions").contains(n))return;if(f.isDirectory()){File[] children=f.listFiles();if(children!=null)for(File child:children){if(a.length()>=2000)break;index(child,root,a,depth+1);}return;}if(!n.matches(".*\\.(jpg|jpeg|png|webp|gif|avif|pdf|txt|mp4|webm|mp3|wav)$"))return;String rel=f.getCanonicalPath().substring(root.getCanonicalPath().length()+1);org.json.JSONObject o=new org.json.JSONObject();o.put("name",f.getName());o.put("url","/"+android.net.Uri.encode(rel,"/"));o.put("modified",f.lastModified());a.put(o);}
  Response denied(){return newFixedLengthResponse(Response.Status.FORBIDDEN,"text/plain","Not public");}
  };
- try{server.start(5000,false);running=true;HostWidget.refresh(this);android.service.quicksettings.TileService.requestListeningState(this,new ComponentName(this,HostingTile.class));}catch(IOException e){stopSelf();}
+ try{server.start(5000,false);running=true;shareCleanup.removeCallbacks(pruneShares);shareCleanup.post(pruneShares);HostWidget.refresh(this);android.service.quicksettings.TileService.requestListeningState(this,new ComponentName(this,HostingTile.class));}catch(IOException e){stopSelf();}
  return START_NOT_STICKY;
  }
  static byte[] readStream(InputStream in)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toByteArray();}
- public void onDestroy(){running=false;HostWidget.refresh(this);android.service.quicksettings.TileService.requestListeningState(this,new ComponentName(this,HostingTile.class));if(server!=null)server.stop();super.onDestroy();}
+ public void onDestroy(){shareCleanup.removeCallbacks(pruneShares);running=false;HostWidget.refresh(this);android.service.quicksettings.TileService.requestListeningState(this,new ComponentName(this,HostingTile.class));if(server!=null)server.stop();super.onDestroy();}
 }

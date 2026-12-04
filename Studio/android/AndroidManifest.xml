@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.ellis.archivedesk.studio" android:versionCode="29" android:versionName="1.25.0-foundry">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.ellis.archivedesk.studio" android:versionCode="30" android:versionName="1.26.0-secret-share">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -32,6 +32,16 @@
         </activity>
     
 <activity android:name="com.xxxink.bridge.HostActivity" android:exported="true" android:supportsPictureInPicture="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"><intent-filter><action android:name="android.intent.action.SEND"/><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="image/*"/><data android:mimeType="video/*"/><data android:mimeType="audio/*"/><data android:mimeType="application/pdf"/><data android:mimeType="text/plain"/></intent-filter></activity>
+<activity android:name="com.xxxink.bridge.SecretShareActivity" android:label="777" android:exported="false"
+    android:configChanges="orientation|screenSize|keyboardHidden"/>
+<activity-alias android:name="com.xxxink.bridge.SecretShareTarget" android:targetActivity="com.xxxink.bridge.SecretShareActivity"
+    android:label="777" android:exported="true">
+    <intent-filter>
+        <action android:name="android.intent.action.SEND"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:mimeType="*/*"/>
+    </intent-filter>
+</activity-alias>
 <activity android:name="com.xxxink.bridge.HostControlActivity" android:exported="false" android:launchMode="singleTop"/>
 <service android:name="com.xxxink.bridge.HostService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User initiated website hosting"/></service>
 <service android:name="com.xxxink.bridge.HostingTile" android:label="XXX!NK Host" android:icon="@android:drawable/ic_menu_share" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true"><intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter></service><provider android:name="com.xxxink.bridge.PublishedProvider" android:authorities="studio.ellis.archivedesk.foundry.published" android:exported="false" android:grantUriPermissions="true"/><activity android:name="com.xxxink.bridge.TerminalActivity" android:exported="false" android:theme="@android:style/Theme.Material.Dialog"/><receiver android:name="com.xxxink.bridge.TerminalResult" android:exported="false"/><receiver android:name="com.xxxink.bridge.HostWidget" android:exported="false" android:label="777 Server Switch"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/host_widget"/></receiver><receiver android:name="com.xxxink.bridge.TerminalWidget" android:exported="false" android:label="777 Mini Terminal"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/terminal_widget"/></receiver>

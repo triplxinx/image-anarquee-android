@@ -5,10 +5,12 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.FilterInputStream;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import static fi.iki.elonen.NanoHTTPD.*;
 
 final class LargeFiles {
@@ -156,6 +158,11 @@ final class LargeFiles {
     }
 
     static Response stream(File file, IHTTPSession session, String mime, String download) throws IOException {
+        return stream(file, session, mime, download, null);
+    }
+
+    static Response stream(File file, IHTTPSession session, String mime, String download,
+            BooleanSupplier valid) throws IOException {
         FileInputStream in = new FileInputStream(file);
         boolean handedOff = false;
         try {
@@ -163,13 +170,18 @@ final class LargeFiles {
             Span span = range(size, session);
             if (span == null) return rangeUnavailable(size);
             in.getChannel().position(span.start);
-            Response response = response(in, span, size, mime);
+            InputStream body = valid == null ? in : new FilterInputStream(in) {
+                @Override public int read(byte[] buffer, int offset, int count) throws IOException {
+                    if (!valid.getAsBoolean()) throw new IOException("Share is closed");
+                    return super.read(buffer, offset, count);
+                }
+            };
+            Response response = response(body, span, size, mime);
             response.addHeader("Cache-Control", "private, no-store, no-transform");
             if (download != null) {
                 String fallback = download.replaceAll("[^A-Za-z0-9._-]", "_");
                 response.addHeader("Content-Disposition", "attachment; filename=\"" + fallback
-                        + "\"; filename*=UTF-8''" + Uri.encode(download).replace("'", "%27")
-                        .replace("(", "%28").replace(")", "%29").replace("*", "%2A"));
+                        + "\"; filename*=UTF-8''" + java.net.URLEncoder.encode(download, "UTF-8").replace("+", "%20").replace("*", "%2A"));
             }
             handedOff = true;
             return response;

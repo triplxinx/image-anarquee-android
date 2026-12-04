@@ -125,7 +125,7 @@ public class HostActivity extends Activity {
   boolean launch=hostingSettings().getBoolean("start_on_launch",false);
   String[] options={"Start / resume website and tunnel","Restart website and tunnel","Pause public access",
       "Stop website and tunnel",paired,launch?"Turn off start when app opens":"Start when app opens",
-      "Check Termux dependencies","Open Termux console","Open public website"};
+      "Check Termux dependencies","Open Termux console","Open public website","Manage private file shares"};
   new AlertDialog.Builder(this).setTitle("777 Hosting controls").setItems(options,(dialog,choice)->{
    switch(choice){
     case 0: startPublic(false);break;
@@ -145,6 +145,7 @@ public class HostActivity extends Activity {
     case 6: requestTunnel(TermuxBridge.CHECK);break;
     case 7: startActivity(new Intent(this,TerminalActivity.class));break;
     case 8: startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://777.xxxink.xyz")));break;
+    case 9: startActivity(new Intent(this,SecretShareActivity.class));break;
    }
   }).show();
  }
