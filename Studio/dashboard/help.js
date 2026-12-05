@@ -27,6 +27,14 @@
     ['[data-files],[data-zip],[data-open-album]','acquire']
   ];
   const rules=[
+    ['[data-cp-chart-toggle]','Open a chart of all four cockpit stations. Pinch inward on the viewport to open it and spread to return.'],
+    ['[data-image-edit],[data-cp-go="editor"]','Open the image editor for a catalog source or current selection.'],
+    ['[data-ed-pull]','Pull down to fold the tools or up to open them. A tap also toggles the panel.'],
+    ['[data-ed-value]','Slide to change the active adjustment. The preview updates while you drag.'],
+    ['[data-ed-save]','Render a new catalog version with its source and edit stack recorded.'],
+    ['[data-ed-save-look],[data-ed-load-look]','Save or load a reusable adjustment stack, including effect seeds.'],
+    ['[data-ed-batch]','Render the active stack on each selected image. Results go directly to the catalog.'],
+    ['[data-ed-attach]','Attach the saved versions to the active work order after checking the rights of their sources.'],
     ['[data-cp-station]','Open a cockpit station and its connected tools.','Your active work order and asset tray follow you when you switch.'],
     ['[data-cp-drag]','Attach the asset tray to the active work order. Tap here or drag to Make.','Move away from Make before letting go to cancel the transfer.'],
     ['[data-cp-console]','See current local hosting and open Termux, Website Studio, setup, or backups.'],

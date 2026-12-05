@@ -243,12 +243,15 @@ window.RightsFoundry = (() => {
 
   async function lineage(asset) {
     const ancestry=[], visited=new Set([asset.hash]);
-    let parent=asset.parentHash;
-    while(parent&&/^[a-f0-9]{64}$/.test(parent)&&!visited.has(parent)&&ancestry.length<32){
-      visited.add(parent);ancestry.push(parent);
-      parent=(await MediaCatalog.metadata(parent))?.parentHash;
+    const parents=row=>[row?.parentHash,...(row?.sourceHashes||[])].filter(Boolean);
+    const pending=parents(asset);
+    while(pending.length){
+      const hash=pending.pop();
+      if(visited.has(hash))continue;
+      if(!/^[a-f0-9]{64}$/.test(hash)||ancestry.length>=32)throw Error('Review the image lineage before publishing '+asset.name+'.');
+      visited.add(hash);ancestry.push(hash);
+      pending.push(...parents(await MediaCatalog.metadata(hash)));
     }
-    if(parent)throw Error('Review the image lineage before publishing '+asset.name+'.');
     return ancestry;
   }
 

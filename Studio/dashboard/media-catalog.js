@@ -39,7 +39,7 @@ window.MediaCatalog = (() => {
       kind:row.kind||identify(name,row.type)?.[0]||'image',type:row.type||'',
       original:Boolean(row.original),linked:Boolean(row.sources?.length),edited:Boolean(row.edited),
       preview:Boolean(row.thumbnail),album:row.album||'Unassigned',albums:row.albums||[row.album||'Unassigned'],
-      aliases:row.aliases||[],imports:row.imports||1,legacy:Boolean(row.legacy),parentHash:row.parentHash,review:row.review};
+      aliases:row.aliases||[],imports:row.imports||1,legacy:Boolean(row.legacy),parentHash:row.parentHash,sourceHashes:row.sourceHashes,review:row.review};
   }
 
   function putAlbum(stores,hash,album) {
@@ -197,6 +197,39 @@ window.MediaCatalog = (() => {
     return {...result,derivative};
   }
 
+  async function saveVersion(blob,{parentHash,sourceHashes=[],edit,name,album,preview}) {
+    const hash=await fingerprint(blob);
+    const parents=[...new Set([parentHash,...sourceHashes])];
+    if (parents.includes(hash)) throw Error('This render matches one of its source files.');
+    for (const id of parents) {
+      if (!isHash(id) || !await metadata(id)) throw Error('An editing source is missing from the catalog.');
+    }
+    const destination=target(album), info=await preview(blob);
+    const row={...info,hash,parentHash,sourceHashes:parents.slice(1),edit,name,
+      size:blob.size,type:blob.type,kind:'image',created:Date.now(),original:blob,
+      album:destination.name,albums:[destination.name]};
+    const version=await transact(['images','catalog','members'],'readwrite',(stores,done)=>{
+      const existing=stores.images.get(hash);
+      existing.onsuccess=()=>{
+        if (existing.result) {
+          const stored=existing.result;
+          if(stored.edit?.kind!==edit.kind||stored.parentHash!==parentHash||
+              JSON.stringify(stored.sourceHashes||[])!==JSON.stringify(row.sourceHashes)){
+            done(null);return;
+          }
+          done({hash,duplicate:true});return;
+        }
+        stores.images.add(row);
+        stores.catalog.add(summary(row));
+        putAlbum(stores,hash,destination);
+        done({hash,duplicate:false});
+      };
+    });
+    if(!version)throw Error('An identical file is cataloged with different sources. Make a visible change and save again.');
+    changed();
+    return version;
+  }
+
   async function importLegacy(row,album) {
     const hash=isHash(row.saved)?row.saved:isHash(row.key)?row.key:
       'legacy:'+String(album.id)+':'+String(row.key);
@@ -220,15 +253,21 @@ window.MediaCatalog = (() => {
   }
 
   async function assertRights(record) {
-    const checked=new Set();
-    while(record&&!checked.has(record.hash)){
-      checked.add(record.hash);
-      const rights=record.wide;
-      if(record.review?.decision==='excluded'||rights?.rights==='restricted'||(rights?.rightsUntil&&rights.rightsUntil<new Date().toISOString().slice(0,10))) {
-        throw Error('Check the recorded rights for '+record.name+'.');
+    const checked=new Set(), pending=record?[record]:[];
+    while(pending.length){
+      const asset=pending.pop();
+      if(checked.has(asset.hash))continue;
+      checked.add(asset.hash);
+      const rights=asset.wide;
+      if(asset.review?.decision==='excluded'||rights?.rights==='restricted'||(rights?.rightsUntil&&rights.rightsUntil<new Date().toISOString().slice(0,10))) {
+        throw Error('Check the recorded rights for '+asset.name+'.');
       }
-      if(!record.parentHash)break;
-      record=await metadata(record.parentHash);
+      for(const hash of [asset.parentHash,...(asset.sourceHashes||[])].filter(Boolean)){
+        if(checked.has(hash))continue;
+        const parent=await metadata(hash);
+        if(!parent&&asset.sourceHashes)throw Error('An editing source for '+asset.name+' is missing.');
+        if(parent)pending.push(parent);
+      }
     }
   }
 
@@ -406,6 +445,6 @@ window.MediaCatalog = (() => {
     return transact(['imports'],'readwrite',stores=>stores.imports.delete(id));
   }
 
-  return {identify,fingerprint,ingest,importLegacy,importFingerprints,assertRights,metadata,get,original,keepOriginal,update,query,albumPhotos,
+  return {identify,fingerprint,ingest,saveVersion,importLegacy,importFingerprints,assertRights,metadata,get,original,keepOriginal,update,query,albumPhotos,
     queue,enqueue,saveJob,removeJob,addToAlbum,recordReview,subscribe:listener=>listeners.add(listener)};
 })();

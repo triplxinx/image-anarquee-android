@@ -44,6 +44,9 @@ public final class MainActivity extends Activity {
         Map<String,String> assets = new LinkedHashMap<>();
         assets.put("/cockpit.js", "text/javascript");
         assets.put("/cockpit.css", "text/css");
+        assets.put("/orbital.css", "text/css");
+        assets.put("/image-renderer.js", "text/javascript");
+        assets.put("/image-editor.js", "text/javascript");
         assets.put("/index.html", "text/html");
         assets.put("/styles.css", "text/css");
         assets.put("/ocr/tesseract.min.js","text/javascript");

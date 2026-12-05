@@ -193,6 +193,7 @@ window.ArchiveIntake = (() => {
           ((row.original||row.linked)?action('data-photo-original','Save original'):'')+
           (row.edited?action('data-photo-edit-save','Save edit'):'')+
           (row.kind==='image'&&(row.original||row.edited||row.linked)?action('data-photo-studio','Compose in Studio'):'')+
+          (row.kind==='image'&&(row.original||row.linked)?action('data-image-edit','Edit image'):'')+
           (row.kind==='image'&&row.preview?action('data-order-photo','Use in work order'):'')+
           (window.ArchiveNative?.stageCatalogMedia&&row.original&&row.size<=32*1024*1024&&/\.(pdf|txt|mp4|webm|mp3|wav)$/i.test(row.name)?
             action('data-photo-stage','Stage for website'):'')+
