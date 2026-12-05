@@ -27,6 +27,10 @@
     ['[data-files],[data-zip],[data-open-album]','acquire']
   ];
   const rules=[
+    ['[data-photo-review-rights],[data-review-album]','Review the album before curation. Exclude images whose rights you cannot confirm, or flag reviewed images for licensing or optional timestamping.'],
+    ['[data-wf-layer]','Switch between hosting connections, linked content, design and publication.','The private draft stays separate from the live gallery. Preview before release, or restore the last checkpoint.'],
+    ['[data-wf-show],[data-wf-hide]','Filter by review, timestamp, registration or licensing consideration. Select the matching images whose visibility you want to change.','Preview and publish to apply the change to the public page and direct image URLs.'],
+    ['[data-rf-action=stamp],[data-rf-action=stamp-queue]','Submit a manifest commitment to OpenTimestamps. Keep the manifest and receipt together.','Use Upgrade and verify to check an attestation when ready. Timestamping records existence and is optional for curation.'],
     ['#photo-pick,[data-photo-run]','Select files or camera photos and choose their album. The queue is saved on this device.','Tap Import. Exact matches reuse a catalog record and can appear in more than one album.'],
     ['[data-catalog-filter],[data-photo-inspect]','Find assets by album, type, rights, source availability or exact match history. Inspect an asset before using it.'],
     ['[data-catalog-add]','Add your selected assets to an existing album. Each keeps its original catalog entry.'],

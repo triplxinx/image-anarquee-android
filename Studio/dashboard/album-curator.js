@@ -115,7 +115,8 @@ window.AlbumCurator=(()=>{
   }
   function controls(a){
     return `<details class="curation" data-curation="${safe(a.id)}"><summary>Curate this album</summary>
-      <p>Curate the images already in this album. Add files or import a ZIP from Media Intake to update the selection.</p>
+      <p>Curate images from the shared catalog.</p>
+      <button type="button" data-review-album>Review album ownership</button>
       <label>Google Photos album link <input type="url" data-album-link placeholder="https://photos.app.goo.gl/…"></label><button type="button" data-open-album>Open album in Google Photos</button><button type="button" data-clear-scan>Clear shortlist</button>
       <fieldset data-fields>
       ${android?'':`<details data-google-setup><summary>Connect Google Photos directly</summary><label>Google OAuth web client ID <input data-client placeholder="…apps.googleusercontent.com"></label>
@@ -123,11 +124,11 @@ window.AlbumCurator=(()=>{
       <label>Subject or buyer brief <input data-brief placeholder="e.g. Seattle night photography"></label>
       <label>Shortlist size <input data-limit type="number" value="12" min="1" max="60"></label>
       <details><summary>Curation Genome — experimental recomposition</summary><div data-genome></div><button type="button" data-mutate>Generate bespoke intersection</button><button type="button" data-genome-save>Save named template</button><button type="button" data-genome-load>Load named template</button><p data-concept></p></details><button type="button" data-cluster>Cluster visually similar photos</button><label>Similarity tolerance (0–16)<input type="number" data-distance min="0" max="16" value="8"></label><p data-cluster-result></p><button data-rank disabled>Curate</button></fieldset><a data-picker hidden target="_blank" rel="noopener">Choose photos in Google Photos ↗</a>
-      <button data-cancel hidden>Cancel scan</button><p data-message role="status"></p><div data-picks></div>
+      <button data-cancel hidden>Cancel scan</button><p data-message role="status"></p><div class="row" data-pick-controls hidden><button type=button data-pick-all>Select all shortlist images</button><button type=button data-pick-none>Deselect all</button></div><div data-picks></div>
       <div data-review hidden><details><summary>Manufacture selected deliverables</summary><label>Product title<input data-product-title maxlength="120"></label><label>Product format<select data-product-format><option value="html">Self-contained HTML exhibition</option><option value="contact-sheet">PNG contact sheet</option><option value="poster">PNG concept poster</option><option value="diptych">PNG diptych</option><option value="cover">PNG cover artwork</option></select></label><label>Source quality<select data-resolution><option value="preview">Fast thumbnail proof</option><option value="original">Original-source production draft</option></select></label><label><input type="checkbox" data-production-rights> I have permission to produce this deliverable.</label><details><summary>Deliverable Genome — layout and packaging</summary><div data-deliverable-settings></div></details><button type="button" data-preflight>Check production quality</button><pre data-qc role="status"></pre><button type="button" data-manufacture>Manufacture private deliverable</button><button type="button" data-diagnostics>Export troubleshooting report</button><button type="button" data-product-desk>Send concept and evidence to Workdesk</button></details><details><summary>Commercial niche validation</summary><label>Exact Wikipedia topic (optional)<input data-topic maxlength="180"></label><button type="button" data-validate>Check live topic evidence and verified leads</button><div data-niche-results></div></details><button data-save>Accept &amp; save selected originals</button>
       <label><input type="checkbox" data-rights> I have permission to publish these selected previews.</label>
-      ${android?'<p>Approved watermarked previews publish directly to your 777 website storage.</p>':''}
-      <button data-publish>Stage approved watermarked proofs in website gallery</button><button type="button" data-verify-gallery>Verify staged gallery links</button><div data-gallery-receipts role="status"></div></div></details>`;
+      <p>Preview and release selected watermarked proofs in Website Studio.</p>
+      <button data-publish>Open curated shortlist in Website Studio</button><button type="button" data-verify-gallery>Verify staged gallery links</button><div data-gallery-receipts role="status"></div></div></details>`;
   }
   function rank(rows,brief,titles,limit){
     const terms=keywords(brief), demand=keywords(titles.join(' '));
@@ -149,15 +150,15 @@ window.AlbumCurator=(()=>{
     }
     return kept;
   }
-  async function proof(blob,title){
+  async function proof(blob,title,{maxSide=1000,quality=.82}={}){
     const bmp=await createImageBitmap(blob);
     try{
-      const factor=Math.min(1,1000/Math.max(bmp.width,bmp.height)),canvas=document.createElement('canvas');
+      const factor=Math.min(1,maxSide/Math.max(bmp.width,bmp.height)),canvas=document.createElement('canvas');
       canvas.width=Math.max(1,Math.round(bmp.width*factor));canvas.height=Math.max(1,Math.round(bmp.height*factor));
       const ctx=canvas.getContext('2d');ctx.drawImage(bmp,0,0,canvas.width,canvas.height);
       const h=Math.max(14,Math.round(canvas.height*.065));ctx.fillStyle='#101010df';ctx.fillRect(0,canvas.height-h,canvas.width,h);
       ctx.fillStyle='#fff';ctx.font='bold '+Math.round(h*.57)+'px sans-serif';ctx.fillText('XXX!NK  /  PREVIEW  /  '+title,4,canvas.height-h*.25,canvas.width-8);
-      return await new Promise((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(Error('Proof creation failed.')),'image/jpeg',.82));
+      return await new Promise((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(Error('Proof creation failed.')),'image/jpeg',quality));
     } finally {bmp.close();}
   }
   function mount(view,albums){
@@ -187,7 +188,7 @@ window.AlbumCurator=(()=>{
       function productionOptions(){return {resolution:q('resolution').value,rights:q('production-rights').checked,genome:s.deliverable};}
       async function checkProduction(){const chosen=s.picks.filter(p=>p.chosen),opts=productionOptions();
         await loadPreviews(chosen);
-        if(opts.resolution==='original')for(const {row} of chosen)await MediaCatalog.assertRights(await MediaCatalog.metadata(row.saved));
+        for(const {row} of chosen)await MediaCatalog.assertRights(await MediaCatalog.metadata(row.saved));
         const qc=DeliverableGenome.preflight(s.picks,q('product-format').value,opts,s.deliverable);q('qc').textContent=[qc.errors.length?'BLOCKED':'Preflight passed — visual review required',...qc.errors.map(x=>'ERROR: '+x),...qc.warnings.map(x=>'WARNING: '+x)].join('\n');return qc;}
       q('preflight').onclick=()=>work(async()=>{await checkProduction();});
       q('diagnostics').onclick=()=>work(async()=>{const data={created:new Date().toISOString(),module:'curation',indexed:s.rows.length,selected:s.picks.filter(p=>p.chosen).length,configuration:s.deliverable,lastError:s.lastError||null,publication:s.rows.filter(r=>r.receipt).map(r=>({status:r.receipt.status,localVerified:r.receipt.localVerified,publicVerified:r.receipt.publicVerified,error:r.receipt.error}))};await CurationManufacture.save({name:'777-diagnostics.json',blob:new Blob([JSON.stringify(data,null,2)],{type:'application/json'})});});
@@ -197,6 +198,7 @@ window.AlbumCurator=(()=>{
         if(!chosen.length||chosen.length>24)throw Error('Select 1–24 images for a work order.');
         const keys=[];
         for(const {row} of chosen){
+          await MediaCatalog.assertRights(await MediaCatalog.metadata(row.saved));
           if(/^[a-f0-9]{64}$/.test(row.saved))keys.push(row.saved);
           else{
             const blob=await ArchiveIntake.savedOriginal(row.saved);
@@ -232,7 +234,7 @@ window.AlbumCurator=(()=>{
       q('verify-gallery').onclick=()=>work(async()=>{if(!android||!window.ArchiveNative?.verify777GalleryReceipt)throw Error('Native receipt verification unavailable. Use the website gallery directly.');let verified=0;for(const {row} of s.picks.filter(p=>p.chosen)){if(!row.receipt?.written)continue;const r=JSON.parse(ArchiveNative.verify777GalleryReceipt(row.receipt.path,row.receipt.hash));Object.assign(row.receipt,r);await persistRow(a.id,row);if(r.publicVerified)verified++;showReceipts();}report(verified+' public image links verified. Gallery presentation still requires visual review.');});
       function update(){
         q('fields').disabled=s.busy||!s.restored;q('rank').disabled=s.busy||!s.rows.length;
-        q('rank').className=s.rows.length?'primary':'quiet';q('review').hidden=!s.picks.length;
+        q('rank').className=s.rows.length?'primary':'quiet';q('review').hidden=!s.picks.length;q('pick-controls').hidden=!s.picks.length;
         q('save').disabled=q('publish').disabled=q('manufacture').disabled=q('validate').disabled=q('product-desk').disabled=q('verify-gallery').disabled=s.busy;q('message').textContent=s.message;
       }
       let drawId=0;
@@ -289,47 +291,24 @@ window.AlbumCurator=(()=>{
           Math.max(1,Math.min(60,s.limit)),s.genome);
         report('Review '+s.picks.length+' suggested photos. Uncheck any you want to leave out.');
       });
-      async function accept(publish){
+      for(const [key,selected] of [['pick-all',true],['pick-none',false]])q(key).onclick=()=>work(async()=>{
+        for(const pick of s.picks)pick.chosen=selected;
+      });
+      q('review-album').onclick=()=>RightsFoundry.reviewAlbum(String(a.id));
+      q('save').onclick=()=>work(async()=>{
         const selected=s.picks.filter(p=>p.chosen);
         if(!selected.length)throw Error('Select at least one photo.');
-        if(publish&&!q('rights').checked)throw Error('Confirm permission for the selected previews.');
-        if(publish)for(const {row} of selected){
-          const meta=await MediaCatalog.metadata(row.saved);
-          await MediaCatalog.assertRights(meta);
-          if(!row.published&&!meta?.original&&!meta?.linked)throw Error('Relink or reimport '+row.name+' before publishing.');
-        }
-        const token=q('token')?.value.trim();
-        if(publish&&android&&!window.ArchiveNative?.publish777Proof)throw Error('Install the unified 777 build to publish locally.');
-        const url=android?new URL('https://777.xxxink.xyz/'):new URL('../',location.href);
-        let csrf='';
-        if(publish&&!android){url.search='?action=studio-session';const auth=await fetch(url);if(!auth.ok)throw Error('Sign in to archive admin, then retry.');csrf=(await auth.json()).csrf;}
-        let done=0;
-        for(const {row} of selected){
-          report((publish?'Publishing':'Saving')+' '+(done+1)+' of '+selected.length+'…');
-          if(!publish)await MediaCatalog.keepOriginal(row.saved);
-          const original=publish&&!row.published?await ArchiveIntake.savedOriginal(row.saved):null;
-          if(publish&&!row.published&&!original)throw Error('Relink or reimport '+row.name+' before publishing.');
-          if(publish&&!row.published){
-            if(android){
-              const blob=await proof(original,a.name);
-              const jpeg=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
-              if(!ArchiveNative.publish777ProofReceipt)throw Error('Install the new receipt-enabled APK.');
-              row.receipt=JSON.parse(ArchiveNative.publish777ProofReceipt(a.name,row.name,jpeg));await persistRow(a.id,row);showReceipts();
-              if(!row.receipt.written)throw Error(row.receipt.error||'GALLERY_WRITE: Local publication failed');
-              row.published=true;await persistRow(a.id,row);
-            }else{
-            const form=new FormData();for(const [key,val] of Object.entries({csrf,source:'curated-proof',approved:'1',title:row.name,gallery:a.name}))form.set(key,val);
-            form.set('file',await proof(original,a.name),'preview.jpg');url.search='?action=upload';
-            const r=await fetch(url,{method:'POST',headers:android?{Authorization:'Bearer '+token}:{},body:form,redirect:'error'});
-            if(!r.ok||!(await r.json()).public)throw Error('Site did not confirm publication. '+done+' completed. Check the site setup and retry.');row.published=true;await persistRow(a.id,row);
-            }
-          }
-          done++;
-        }
-        report(done+(publish?(android?' watermarked proofs staged locally. Verify gallery links before claiming public availability.':' watermarked proofs accepted by the website; review public gallery.'):' originals saved in Album intake.'));
+        for(const {row} of selected)await MediaCatalog.keepOriginal(row.saved);
+        report(selected.length+' originals saved in Media Intake.');
         ArchiveIntake.mount(albums);
-      }
-      q('save').onclick=()=>work(()=>accept(false));q('publish').onclick=()=>work(()=>accept(true));
+      });
+      q('publish').onclick=()=>work(async()=>{
+        const selected=s.picks.filter(p=>p.chosen);
+        if(!selected.length)throw Error('Select at least one photo.');
+        if(!q('rights').checked)throw Error('Confirm permission for the selected previews.');
+        for(const {row} of selected)await MediaCatalog.assertRights(await MediaCatalog.metadata(row.saved));
+        RightsFoundry.openGallery({id:'album-'+a.id,title:a.name,hashes:selected.map(({row})=>row.saved),source:'album:'+a.id});
+      });
       let initialized=false, refreshing=false;
       async function refresh(){
         if(!root.isConnected||!root.open||s.busy||refreshing)return;
@@ -337,7 +316,11 @@ window.AlbumCurator=(()=>{
         try{
           await restore(a,s);
           s.rows=(await albumRows(a)).rows;
-          if(!initialized){
+          const eligible=new Set(s.rows.map(row=>row.key));
+          const count=s.picks.length;
+          s.picks=s.picks.filter(pick=>eligible.has(pick.row.key));
+          if(s.picks.length!==count)await persistSettings(a.id,s);
+          if(!initialized||s.picks.length!==count){
             q('brief').value=s.brief;q('limit').value=s.limit;
             genomeUI();productionUI();showNiche();initialized=true;
             await draw();

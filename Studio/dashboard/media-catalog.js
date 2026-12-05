@@ -39,7 +39,7 @@ window.MediaCatalog = (() => {
       kind:row.kind||identify(name,row.type)?.[0]||'image',type:row.type||'',
       original:Boolean(row.original),linked:Boolean(row.sources?.length),edited:Boolean(row.edited),
       preview:Boolean(row.thumbnail),album:row.album||'Unassigned',albums:row.albums||[row.album||'Unassigned'],
-      aliases:row.aliases||[],imports:row.imports||1,legacy:Boolean(row.legacy),parentHash:row.parentHash};
+      aliases:row.aliases||[],imports:row.imports||1,legacy:Boolean(row.legacy),parentHash:row.parentHash,review:row.review};
   }
 
   function putAlbum(stores,hash,album) {
@@ -224,7 +224,7 @@ window.MediaCatalog = (() => {
     while(record&&!checked.has(record.hash)){
       checked.add(record.hash);
       const rights=record.wide;
-      if(rights?.rights==='restricted'||(rights?.rightsUntil&&rights.rightsUntil<new Date().toISOString().slice(0,10))) {
+      if(record.review?.decision==='excluded'||rights?.rights==='restricted'||(rights?.rightsUntil&&rights.rightsUntil<new Date().toISOString().slice(0,10))) {
         throw Error('Check the recorded rights for '+record.name+'.');
       }
       if(!record.parentHash)break;
@@ -262,6 +262,22 @@ window.MediaCatalog = (() => {
         stores.catalog.put(summary(row));
         done(true);
       };
+    });
+    changed();
+  }
+
+  async function recordReview(hashes,patch,event) {
+    await transact(['images','catalog'],'readwrite',stores=>{
+      for(const hash of new Set(hashes)){
+        const request=stores.images.get(hash);
+        request.onsuccess=()=>{
+          const row=request.result;
+          if(!row)return;
+          const review=row.review||{};
+          row.review={...review,...patch,history:[event,...(review.history||[])].slice(0,100)};
+          stores.images.put(row);stores.catalog.put(summary(row));
+        };
+      }
     });
     changed();
   }
@@ -315,8 +331,8 @@ window.MediaCatalog = (() => {
     });
   }
 
-  function albumPhotos(album) {
-    return transact(['catalog','members'],'readonly',(stores,done)=>{
+  async function albumPhotos(album) {
+    const rows=await transact(['catalog','members'],'readonly',(stores,done)=>{
       membersFor(stores,album,keys=>{
         const rows=[];
         let pending=keys.size;
@@ -324,12 +340,18 @@ window.MediaCatalog = (() => {
         for(const hash of keys){
           const request=stores.catalog.get(hash);
           request.onsuccess=()=>{
-            if(request.result?.kind==='image'&&request.result.preview)rows.push(request.result);
+            if(request.result?.kind==='image'&&request.result.preview&&request.result.review?.decision!=='excluded')rows.push(request.result);
             if(!--pending)done(rows);
           };
         }
       });
     });
+    const eligible=[];
+    for(const row of rows){
+      if(!row.parentHash){eligible.push(row);continue;}
+      try{await assertRights(row);eligible.push(row);}catch{}
+    }
+    return eligible;
   }
 
   async function addToAlbum(hashes,album) {
@@ -385,5 +407,5 @@ window.MediaCatalog = (() => {
   }
 
   return {identify,fingerprint,ingest,importLegacy,importFingerprints,assertRights,metadata,get,original,keepOriginal,update,query,albumPhotos,
-    queue,enqueue,saveJob,removeJob,addToAlbum,subscribe:listener=>listeners.add(listener)};
+    queue,enqueue,saveJob,removeJob,addToAlbum,recordReview,subscribe:listener=>listeners.add(listener)};
 })();

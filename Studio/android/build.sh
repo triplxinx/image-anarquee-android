@@ -27,6 +27,8 @@ if [[ "$application_id" == studio.ellis.archivedesk.workorderreview ]]; then
   sed -i 's/android:label="iMAG3 777 Foundry"/android:label="iMAG3 777 Review"/' "$build/AndroidManifest.xml"
 elif [[ "$application_id" == studio.ellis.archivedesk.mediareview ]]; then
   sed -i 's/android:label="iMAG3 777 Foundry"/android:label="iMAG3 777 Media Review"/' "$build/AndroidManifest.xml"
+elif [[ "$application_id" == studio.ellis.archivedesk.rightsreview ]]; then
+  sed -i 's/android:label="iMAG3 777 Foundry"/android:label="iMAG3 777 Rights Review"/' "$build/AndroidManifest.xml"
 fi
 "$tools/aapt2" link --rename-manifest-package "$application_id" --custom-package studio.ellis.archivedesk.studio \
   -o "$build/base.apk" -I "$platform" --manifest "$build/AndroidManifest.xml" -A "$build/assets" --java "$build" "$build/resources.zip"

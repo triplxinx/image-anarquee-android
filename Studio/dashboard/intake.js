@@ -31,7 +31,7 @@ window.ArchiveIntake = (() => {
   }
   async function wideAssets() {
     const {records}=await catalog().query({kind:'image',limit:Number.MAX_SAFE_INTEGER,wide:true});
-    return records.map(({hash,name,album,original,linked,edited,wide})=>({hash,name,album,hasMedia:original||linked||edited,...wide}));
+    return records.filter(record=>record.review?.decision!=='excluded').map(({hash,name,album,original,linked,edited,wide})=>({hash,name,album,hasMedia:original||linked||edited,...wide}));
   }
   async function wideEdit(hash) {
     const dialog=panel()?.querySelector('[data-photo-wide-dialog]');
@@ -105,7 +105,7 @@ window.ArchiveIntake = (() => {
         if(url)imageURLs.push(url);
         const source=row.original?'Original saved':row.linked?'Original in linked ZIP':row.edited?'Edit saved':'Preview only';
         const notes=[row.albums.join(' · '),sizeLabel(row.size),row.width?row.width+' × '+row.height:'',source,
-          row.imports>1?'Seen '+row.imports+' times':'',row.parentHash?'Edited version':''].filter(Boolean).join(' · ');
+          row.imports>1?'Seen '+row.imports+' times':'',row.parentHash?'Edited version':'',row.kind==='image'?RightsLedger.badges(row).join(' · '):''].filter(Boolean).join(' · ');
         const action=(attr,label)=>'<button class="quiet" type="button" '+attr+'="'+clean(row.hash)+'">'+label+'</button>';
         const checkbox='<label class="photo-option"><input type="checkbox" data-photo-select="'+clean(row.hash)+'" '+(selection.has(row.hash)?'checked':'')+'> Select</label>';
         return '<figure class="photo-record">'+(url?'<img src="'+url+'" alt="" loading="lazy">':'<div class="photo-placeholder">'+clean(row.kind==='image'?'Image':row.kind)+'</div>')+
@@ -120,6 +120,7 @@ window.ArchiveIntake = (() => {
       }).join('');
       node.querySelector('[data-photo-previous]').disabled=offset===0;
       node.querySelector('[data-photo-next]').disabled=offset+pageSize>=total;
+      node.querySelector('[data-photo-review-rights]').disabled=!destination(filter.album);
       node.querySelector('[data-photo-curate]').disabled=!destination(filter.album);
       showSelection();
     }catch(error){if(panel()===node)gallery.textContent=error.message||'The media catalog could not be opened.';}
@@ -473,7 +474,8 @@ window.ArchiveIntake = (() => {
         }else if(button.hasAttribute('data-photo-capture')){
           localStorage.setItem('imag3.catalog-camera-album',albumId);
           window.WorkOrder.capture('catalog');
-        }else if(button.hasAttribute('data-photo-curate')){
+        }else if(button.hasAttribute('data-photo-review-rights'))window.RightsFoundry.reviewAlbum(filter.album);
+        else if(button.hasAttribute('data-photo-curate')){
           const shell=root.querySelector('[data-curation="'+CSS.escape(filter.album)+'"]');
           if(shell){
             shell.closest('[data-catalog-albums]').open=true;
@@ -540,7 +542,7 @@ window.ArchiveIntake = (() => {
         <label class="field">Sort<select data-catalog-filter="sort"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name</option><option value="largest">Largest</option></select></label>
         <label class="photo-option"><input type="checkbox" data-catalog-filter="duplicate"> Exact matches only</label>
       </div>
-      <div class="spread"><h3 data-photo-count>Loading catalog…</h3><div class="row"><button class="quiet" type="button" data-photo-curate disabled>Curate selected album</button><button class="quiet" type="button" data-photo-previous>Previous</button><button class="quiet" type="button" data-photo-next>Next</button></div></div>
+      <div class="spread"><h3 data-photo-count>Loading catalog…</h3><div class="row"><button class="quiet" type="button" data-photo-review-rights disabled>Review album ownership</button><button class="quiet" type="button" data-photo-curate disabled>Curate selected album</button><button class="quiet" type="button" data-photo-previous>Previous</button><button class="quiet" type="button" data-photo-next>Next</button></div></div>
       <div class="row" data-catalog-selection hidden>
         <span role="status"></span><label class="field">Album<select data-catalog-target></select></label>
         <button type="button" class="primary" data-catalog-add>Add selected to album</button>

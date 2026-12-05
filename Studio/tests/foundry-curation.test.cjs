@@ -68,3 +68,30 @@ test('repeated opportunity refresh keeps the work order, edits and approval',()=
  assert.equal(rows[0].draft,original.draft);
  assert.equal(rows[0].assetSelection,original.assetSelection);
 });
+
+
+test('rights review keeps timestamps, registrations and licensing flags distinct',()=>{
+ const sandbox={window:{}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../dashboard/rights-ledger.js'),'utf8'),sandbox);
+ const ledger=sandbox.window.RightsLedger;
+ const row={review:{decision:'reviewed',considering:true,timestamp:{state:'pending'},registration:{number:'TEST'}}};
+ assert.equal(ledger.status(row),'registered');
+ assert.equal(ledger.matches(row,'timestamp-pending'),true);
+ assert.equal(ledger.matches(row,'timestamp-verified'),false);
+ assert.equal(ledger.matches(row,'reviewed'),true);
+ assert.equal(ledger.state(row).considering,true);
+ row.review.decision='excluded';
+ assert.equal(ledger.status(row),'excluded');
+ assert.equal(ledger.matches(row,'reviewed'),false);
+});
+
+test('public gallery suppression precedes recording a catalog exclusion',async()=>{
+ const operations=[];
+ const sandbox={window:{ArchiveNative:{managedGallery(action,input){
+   operations.push([action,JSON.parse(input).hashes.length]);return '{}';
+ }}},MediaCatalog:{async recordReview(ids,patch){operations.push([patch.decision,ids.length]);}}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../dashboard/rights-ledger.js'),'utf8'),sandbox);
+ const ledger=sandbox.window.RightsLedger;
+ await ledger.review(Array.from({length:501},(_,i)=>i.toString(16).padStart(64,'0')),{decision:'excluded'},'Test');
+ assert.deepEqual(operations,[['suppress',500],['excluded',500],['suppress',1],['excluded',1]]);
+});

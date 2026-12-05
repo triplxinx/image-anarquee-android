@@ -12,6 +12,17 @@ out="$(cd "$out" && pwd)"
 mkdir "$out/android-source" "$out/web"
 cp -R "$studio/android" "$out/android-source/android"
 cp -R "$studio/dashboard" "$out/android-source/dist"
+# Pin the upstream OpenTimestamps browser client used by the owner dashboard.
+ots_url=https://opentimestamps.org/assets/javascripts/vendor/opentimestamps.min.js
+ots_sha=f6181ae00cce58773f8710894c99d0656058f6a1e08c57360b263cd46c54fbf2
+ots="$out/android-source/dist/opentimestamps.min.js"
+if [[ -n "${IMAG3_OTS_BUNDLE:-}" ]]; then
+  cp "$IMAG3_OTS_BUNDLE" "$ots"
+  ots_sha="${IMAG3_OTS_SHA256:-$ots_sha}"
+else curl --fail --silent --show-error --location --retry 2 "$ots_url" -o "$ots"; fi
+printf '%s  %s\n' "$ots_sha" "$ots" | sha256sum --check --status
+cp "$studio/third-party/opentimestamps-LICENSE.txt" "$out/android-source/dist/"
+
 cp "$studio/ANDROID.md" "$out/android-source/README.md"
 unzip -q "$archive" 'dist/brand/*' 'dist/ocr/*' 'android/assets/raster-srgb.icc' 'android/src/fi/iki/elonen/NanoHTTPD.java' -d "$out/android-source"
 

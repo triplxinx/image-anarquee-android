@@ -80,6 +80,9 @@ public final class MainActivity extends Activity {
         assets.put("/takeout.js", "text/javascript");
         assets.put("/intake.js", "text/javascript");
         assets.put("/media-catalog.js", "text/javascript");
+        assets.put("/rights-ledger.js", "text/javascript");
+        assets.put("/rights-foundry.js", "text/javascript");
+        assets.put("/opentimestamps.min.js", "text/javascript");
         assets.put("/idle.js", "text/javascript");
         assets.put("/licensing.js", "text/javascript");
         assets.put("/work-order.js", "text/javascript");
@@ -630,6 +633,29 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)
                 .putExtra(com.xxxink.bridge.HostActivity.PICK_FOR_PUBLICATION, true)));
         }
+        @JavascriptInterface public String timestampTransport(String target,String operation,String value) {
+            try{return TimestampTransport.request(target,operation,value);}
+            catch(Exception error){
+                try{return new org.json.JSONObject().put("error",String.valueOf(error.getMessage())).toString();}
+                catch(org.json.JSONException ignored){return "{}";}
+            }
+        }
+
+        @JavascriptInterface public String managedGallery(String action,String input) {
+            try {
+                if(action==null||input==null||input.length()>2_000_000)throw new IOException("Invalid gallery command");
+                return new com.xxxink.bridge.ManagedGalleries(MainActivity.this)
+                    .admin(action,new org.json.JSONObject(input)).toString();
+            } catch(Exception error) {
+                try{return new org.json.JSONObject().put("error",String.valueOf(error.getMessage())).toString();}
+                catch(org.json.JSONException ignored){return "{}";}
+            }
+        }
+
+        @JavascriptInterface public void openWebsiteFoundry() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.FoundryActivity.class)));
+        }
+
         @JavascriptInterface public void reviewCatalogPublication() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)
                 .putExtra(com.xxxink.bridge.HostActivity.SETUP_ONLY,true)

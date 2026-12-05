@@ -4,7 +4,7 @@ const leads = window.ARCHIVE_LEADS.slice();
 const steps = window.ARCHIVE_PLAN;
 const key = 'archive-launch-desk.v1';
 const statuses = ['To contact','Contacted','Replied','Quoted','Booked','Paid','Paused','Closed'];
-const names = {wide:'Wide Net',studio:'Authoring Studio',launch:'Launch plan',leads:'Lead desk',albums:'Media Intake',systems:'Systems',workdesk:'Workdesk',cards:'Trading cards',affiliates:'Affiliates',merch:'XXXINK merch'};
+const names = {wide:'Wide Net',studio:'Authoring Studio',launch:'Launch plan',leads:'Lead desk',albums:'Media Intake',rights:'Ownership review',website:'Website Studio',systems:'Systems',workdesk:'Workdesk',cards:'Trading cards',affiliates:'Affiliates',merch:'XXXINK merch'};
 const seedAlbums = [
   {id:'boooo',name:'BOOOO',url:'',rights:'Review needed',notes:'Seattle night, cityscapes, street documentary. Review depicted artwork and signs per use.'},
   {id:'prnto',name:'PRNTO',url:'',rights:'Review needed',notes:'Glitch, mirrored texture and monochrome studies. Find clean originals where previews show app controls.'},
@@ -191,7 +191,7 @@ function takeoutAlbum(source){
 }
 function renderAlbums(){
   return pageIntro('Archive','Media Intake','Add files, browse the catalog, then curate an album for a job or gallery.')+
-    '<div class="media-intake-layout">'+window.ArchiveIntake.markup+
+    '<nav class="row"><a href="#rights">Ownership review</a><a href="#website">Website Studio</a></nav><div class="media-intake-layout">'+window.ArchiveIntake.markup+
     '<div><details class="card" data-catalog-archives><summary>Import a ZIP or Google Photos album</summary>'+window.TakeoutIntake.markup()+
     '</details><details class="card" data-catalog-albums><summary>Albums and curation</summary><details><summary>Create an album</summary><form id="album-form" class="formgrid">'+
     '<label class="field">Album name<input name="name" required maxlength="100" placeholder="e.g. Seattle nocturnes"></label>'+
@@ -234,7 +234,7 @@ function render(){
   document.querySelectorAll('[data-tab]').forEach(a=>{
     if(a.dataset.tab===(inDesk?'opportunities':tab))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   });
-  view.innerHTML={wide:()=>window.WideNet.markup,studio:()=>window.ArchiveStudio.markup,launch:renderLaunch,leads:renderLeads,albums:renderAlbums,systems:renderSystems,merch:()=>window.Merch.markup,affiliates:()=>window.AffiliateCampaigns.markup,workdesk:() => window.ArchiveWorkdesk.markup,cards:()=>window.CardDesk.markup}[tab]();
+  view.innerHTML={wide:()=>window.WideNet.markup,studio:()=>window.ArchiveStudio.markup,launch:renderLaunch,leads:renderLeads,albums:renderAlbums,rights:window.RightsFoundry.reviewMarkup,website:window.RightsFoundry.websiteMarkup,systems:renderSystems,merch:()=>window.Merch.markup,affiliates:()=>window.AffiliateCampaigns.markup,workdesk:() => window.ArchiveWorkdesk.markup,cards:()=>window.CardDesk.markup}[tab]();
   if(tab==='wide')window.WideNet.mount(view);
   if(tab==='studio')void window.ArchiveStudio.mount(view);
   if(tab==='merch')window.Merch.mount(view,()=>state.merch||{},(id,draft)=>{
@@ -247,6 +247,8 @@ function render(){
   if(tab==='cards')window.CardDesk.mount(view);
   if(tab==='workdesk')window.ArchiveWorkdesk.mount(view);
   if(tab==='leads')renderLeadList();
+  if(tab==='rights')void window.RightsFoundry.mountReview(view,state.albums);
+  if(tab==='website')void window.RightsFoundry.mountWebsite(view,state.albums);
   window.ArchiveIntake.mount(state.albums);
   window.AlbumCurator.mount(view,state.albums);
   if(tab==='albums'){

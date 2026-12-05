@@ -91,6 +91,7 @@ window.WorkOrder = (() => {
 
   async function chooseAsset(hash) {
     const asset = await window.ArchiveIntake.getAsset(hash);
+    if(asset)await MediaCatalog.assertRights(asset);
     if (!asset?.thumbnail) throw Error('This photo has no usable preview.');
     const dialog = document.getElementById('work-order-attach');
     const label = dialog.querySelector('[data-order-asset-name]');
@@ -359,7 +360,7 @@ window.WorkOrder = (() => {
         q('[data-order-release]').innerHTML = approved ? `<p class="small">${current?'Approved package':'Previous approved package'} · ${esc(approved.production.file.name)}</p><div class="row">
           <button type="button" data-order-action="export">Export approved ZIP</button>
           ${current?'<button type="button" data-order-action="pitch">Open private pitch</button>':''}
-          ${current&&window.ArchiveNative?.openWorkOrderGallery?'<button type="button" data-order-action="site">Open private website draft</button>':''}</div>` : '';
+          ${current?'<button type="button" data-order-action="site">Open private website draft</button>':''}</div>` : '';
         const log = q('[data-order-history]'), history = Array.isArray(latest.workHistory)?latest.workHistory.filter(entry=>entry&&typeof entry.result==='string'):[];
         const lastGallery = history.find(entry=>entry.action==='Website gallery' && (entry.result.startsWith('Written on phone') || entry.result.startsWith('Unpublished on phone')));
         const path = lastGallery?.result.match(/\/galleries\/work-order-[a-f0-9-]{36}\/$/)?.[0];
@@ -439,6 +440,7 @@ window.WorkOrder = (() => {
         if (action === 'gallery' && review) reviewBlob(review.preview.gallery);
         if (action === 'product' && review) reviewBlob(review.production.product);
         if (action === 'approve' && candidate && review === candidate) {
+          for(const hash of hashes(get()))await MediaCatalog.assertRights(await MediaCatalog.metadata(hash));
           await savePackage({...packageState,candidate:null,approved:candidate});
           report('Package approved. Choose an export or prepare a private preview.');
         }
@@ -452,10 +454,8 @@ window.WorkOrder = (() => {
           receipt(id,'Private pitch',result==='attached'?'Watermarked cover attached for review':'Offer draft opened; attach a proof in the offer desk');
         }
         if (action === 'site' && matching(approved,get())) {
-          if (!window.ArchiveNative.openWorkOrderGallery(id,approved.version,await approved.preview.gallery.blob.text())) {
-            throw Error('Website draft could not be opened. Initialize Website Studio or use a smaller gallery and retry.');
-          }
-          receipt(id,'Website draft','Watermarked gallery opened for private review');
+          window.RightsFoundry.openGallery({id:'order-'+id,title:approved.title,hashes:hashes(get()),source:'order:'+id});
+          receipt(id,'Website draft','Approved images opened in Website Studio');
         }
         await refresh(id);
         refreshStrip();

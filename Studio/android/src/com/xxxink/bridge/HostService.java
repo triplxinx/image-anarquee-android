@@ -59,6 +59,12 @@ public class HostService extends Service {
   return SecretShareHttp.serve(SecretShares.in(getFilesDir()), s);
  }
  if(s.getMethod()!=Method.GET&&s.getMethod()!=Method.HEAD)return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED,"text/plain","Read only");
+ if(ManagedGalleries.handles(uri)){
+  String authority=s.getHeaders().get("host");
+  if(!"127.0.0.1:8087".equals(authority)&&getSharedPreferences("host",0).getBoolean("public_paused",false))
+   return newFixedLengthResponse(Response.Status.NOT_FOUND,"text/plain","Not found");
+  return new ManagedGalleries(HostService.this).serve(uri);
+ }
  String siteRoot=getSharedPreferences("host",0).getString("root","");
  if(siteRoot.isEmpty())return newFixedLengthResponse(Response.Status.NOT_FOUND,"text/plain","Website unavailable");
  File root=new File(siteRoot);
