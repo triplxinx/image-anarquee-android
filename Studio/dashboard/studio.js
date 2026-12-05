@@ -320,7 +320,10 @@ window.ArchiveStudio = (() => {
       const file=event.target.files[0];
       if (!file) return;
       status(root,'Reading image…');
-      try {await setSource(root,file,file.name);}
+      try {
+        await setSource(root,file,file.name);
+        await ArchiveIntake.saveCurated(file,file.name,'Authoring Studio');
+      }
       catch (error) {status(root,error.message||'The image could not be read.');}
       finally {event.target.value='';}
     });

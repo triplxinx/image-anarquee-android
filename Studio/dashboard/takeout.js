@@ -9,7 +9,7 @@ window.TakeoutIntake=(()=>{
   const localFiles=new Map(), selection=new Map(), wanted=new Map(), imported=new Map();
   let mounted, files=[], found=[], report='', notes=[], busy=false, controller;
   const markup=()=>`<section class="card" id="takeout-intake">
-    <h2>Import whole albums</h2>
+    <h2>Whole albums</h2>
     <p>Choose the albums you want in Google Takeout and download all ZIP parts. Keep them together without extracting them.</p>
     <div class="row">
       <a class="quiet" href="${takeoutUrl}" target="_blank" rel="noopener" data-takeout-open>Open Google Photos Takeout</a>
@@ -17,8 +17,8 @@ window.TakeoutIntake=(()=>{
       ${device?'<button class="primary" type="button" data-takeout-link>Add Takeout or album ZIPs</button>':
         '<label class="field">Add Takeout or album ZIPs<input type="file" accept=".zip,application/zip" multiple data-takeout-files></label>'}
     </div>
-    <p class="small">${device?'Keep linked ZIPs on your phone so iMAG3 can reopen originals later.':'Keep the ZIPs so you can reselect them after a reload.'}
-      This scans photos locally for curation and leaves the archive files in place.</p>
+    <p class="small">${device?'Keep linked ZIPs on your phone so iMAG3 can reopen originals later.':'Selected ZIP entries are copied into the private catalog.'}
+      Albums and exact matches are added to the shared catalog.</p>
     ${auto?'<p class="small" data-takeout-folder-status role="status"></p>':''}
     <div data-takeout-archives></div>
     <p data-takeout-status role="status"></p>
@@ -175,6 +175,7 @@ window.TakeoutIntake=(()=>{
     }
     const shortcuts=mounted.querySelector('[data-imported-albums]');
     shortcuts.replaceChildren(...[...imported.values()].map(album=>makeButton('Curate '+album.name,()=>{
+      document.querySelector('[data-catalog-albums]')?.setAttribute('open','');
       openWorkspaceSetting('albums','[data-curation="'+CSS.escape(album.id)+'"] summary');
     })));
     if(controller){
@@ -199,7 +200,7 @@ window.TakeoutIntake=(()=>{
       if(usable.length===1)wanted.set(usable[0].key,true);
       tell(usable.length
         ?usable.length+' albums found. Folder names that match across selected Google Photos ZIPs are combined.'
-        :'No supported photos found in the selected ZIPs.');
+        :'No supported media found in the selected ZIPs.');
     }catch(error){notes.push(error.message);tell('Could not read the selected ZIPs.');}
     finally{busy=false;show();inspectNewArchives();}
   }
@@ -216,11 +217,12 @@ window.TakeoutIntake=(()=>{
           const result=await AlbumCurator.importTakeout(destination,album.entries,
             status=>tell(album.name+' · '+status),controller.signal);
           for(const key of Object.keys(total))total[key]+=result[key];
+          notes.push(...result.errors);
           if(result.added||result.dupes)imported.set(destination.id,destination);
         }catch(error){notes.push(album.name+': '+error.message);}
       }
-      tell((controller.signal.aborted?'Paused. Choose Import selected albums to continue. ':'Import finished. Open Scan & curate in Album queue. ')+
-        total.added+' new · '+total.dupes+' repeated · '+total.failed+' unreadable. JPEG, PNG, WebP, GIF and AVIF are supported.');
+      tell((controller.signal.aborted?'Paused. Choose Import selected albums to continue. ':'Import finished. Browse the album or open its shortlist. ')+
+        total.added+' new · '+total.dupes+' repeated · '+total.failed+' unreadable.');
     }finally{
       controller=null;busy=false;
       if(current()==='albums')render();else show();
@@ -237,6 +239,7 @@ window.TakeoutIntake=(()=>{
   function mount(root){
     mounted=root.querySelector('#takeout-intake');
     if(!mounted)return;
+    if(found.length||busy||report)mounted.closest('[data-catalog-archives]')?.setAttribute('open','');
     files=getFiles();
     if(auto){
       mounted.querySelector('[data-takeout-search]').onclick=searchFolder;

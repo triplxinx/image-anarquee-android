@@ -4,6 +4,14 @@ window.AlbumSources = (() => {
   const maxBytes = 100 * 1024 * 1024;
   const archiveReadLimit = 128 * 1024 * 1024;
   const decoder = new TextDecoder();
+  const crcTable=Uint32Array.from({length:256},(_,i)=>{
+    for(let bit=0;bit<8;bit++)i=(i>>>1)^((i&1)?0xedb88320:0);
+    return i>>>0;
+  });
+  function crcUpdate(crc,bytes){
+    for(const byte of bytes)crc=(crc>>>8)^crcTable[(crc^byte)&255];
+    return crc;
+  }
 
   async function range(file, start, length) {
     if(!Number.isSafeInteger(start)||!Number.isSafeInteger(length)||start<0||length<0||
@@ -52,7 +60,8 @@ window.AlbumSources = (() => {
       if(position>size)throw Error('The ZIP directory entry is truncated.');
       const path=decoder.decode(bytes.subarray(nameStart,nameEnd)), parts=path.split('/');
       if(parts[0]==='Takeout'||parts[0]==='Google Photos')takeout=true;
-      const name=parts.at(-1),ext=name.split('.').pop().toLowerCase(),type=mime[ext];
+      const name=parts.at(-1),ext=name.split('.').pop().toLowerCase();
+      const type=window.MediaCatalog?.identify(name)?.[1]||mime[ext];
       if(!name||parts.some(part=>part.startsWith('.')||part==='__MACOSX')||path.includes('\\'))continue;
       if(!type){
         if(/^(heic|heif|dng|raw|tif|tiff|bmp|svg|mp4|mov|webm|m4v|avi|mkv|3gp)$/.test(ext))skipped.push(path);
@@ -78,7 +87,7 @@ window.AlbumSources = (() => {
       if(flags&1||![0,8].includes(method)||length>maxBytes||compressed>archiveReadLimit||!length||offset+30>start){
         skipped.push(path);continue;
       }
-      const source={archive:file.id||null,offset,compressed,length,method,type,boundary:start};
+      const source={archive:file.id||null,offset,compressed,length,method,type,boundary:start,crc:directory.getUint32(p+16,true)};
       entries.push({name,path,source,blob:()=>entryBlob(file,source)});
     }
     return {entries,skipped,takeout};
@@ -90,23 +99,23 @@ window.AlbumSources = (() => {
     const at=offset+30+header.getUint16(26,true)+header.getUint16(28,true);
     if(at+compressed>boundary)throw Error('Incomplete photo entry.');
     const raw=await range(file,at,compressed);
-    if(method===0){
-      if(raw.size!==length)throw Error('Invalid stored photo length.');
-      return new Blob([raw],{type});
-    }
-    const reader=raw.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-    const chunks=[];let total=0;
+    if(method===0&&raw.size!==length)throw Error('Invalid stored file length.');
+    const stream=method===0?raw.stream():raw.stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    const reader=stream.getReader(), chunks=[];
+    let total=0,crc=0xffffffff;
     try{
       for(;;){
         const {done,value}=await reader.read();
         if(done)break;
         total+=value.length;
-        if(total>length){await reader.cancel();throw Error('Invalid photo length.');}
-        chunks.push(value);
+        if(total>length){await reader.cancel();throw Error('Invalid ZIP entry length.');}
+        if(source.crc!==undefined)crc=crcUpdate(crc,value);
+        if(method!==0)chunks.push(value);
       }
     }finally{reader.releaseLock();}
-    if(total!==length)throw Error('Incomplete photo.');
-    return new Blob(chunks,{type});
+    if(total!==length)throw Error('Incomplete ZIP entry.');
+    if(source.crc!==undefined&&((crc^0xffffffff)>>>0)!==source.crc)throw Error('ZIP checksum differs. Download or export this ZIP again.');
+    return new Blob(method===0?[raw]:chunks,{type});
   }
   async function zipEntries(file) {return (await zipDirectory(file)).entries;}
 

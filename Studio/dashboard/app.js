@@ -4,7 +4,7 @@ const leads = window.ARCHIVE_LEADS.slice();
 const steps = window.ARCHIVE_PLAN;
 const key = 'archive-launch-desk.v1';
 const statuses = ['To contact','Contacted','Replied','Quoted','Booked','Paid','Paused','Closed'];
-const names = {wide:'Wide Net',studio:'Authoring Studio',launch:'Launch plan',leads:'Lead desk',albums:'Album intake',systems:'Systems',workdesk:'Workdesk',cards:'Trading cards',affiliates:'Affiliates',merch:'XXXINK merch'};
+const names = {wide:'Wide Net',studio:'Authoring Studio',launch:'Launch plan',leads:'Lead desk',albums:'Media Intake',systems:'Systems',workdesk:'Workdesk',cards:'Trading cards',affiliates:'Affiliates',merch:'XXXINK merch'};
 const seedAlbums = [
   {id:'boooo',name:'BOOOO',url:'',rights:'Review needed',notes:'Seattle night, cityscapes, street documentary. Review depicted artwork and signs per use.'},
   {id:'prnto',name:'PRNTO',url:'',rights:'Review needed',notes:'Glitch, mirrored texture and monochrome studies. Find clean originals where previews show app controls.'},
@@ -190,16 +190,16 @@ function takeoutAlbum(source){
   throw Error('The new album could not be saved.');
 }
 function renderAlbums(){
-  return pageIntro('Archive management','Album intake','Import whole albums from ZIP or choose individual photos.')+window.TakeoutIntake.markup()+
-    window.ArchiveIntake.markup+'<div class="layout"><section class="card"><h2>Album queue</h2><form id="album-form" class="formgrid">'+
+  return pageIntro('Archive','Media Intake','Add files, browse the catalog, then curate an album for a job or gallery.')+
+    '<div class="media-intake-layout">'+window.ArchiveIntake.markup+
+    '<div><details class="card" data-catalog-archives><summary>Import a ZIP or Google Photos album</summary>'+window.TakeoutIntake.markup()+
+    '</details><details class="card" data-catalog-albums><summary>Albums and curation</summary><details><summary>Create an album</summary><form id="album-form" class="formgrid">'+
     '<label class="field">Album name<input name="name" required maxlength="100" placeholder="e.g. Seattle nocturnes"></label>'+
     '<label class="field">Album link<input name="url" type="url" placeholder="https://…"></label>'+
     '<label class="field">Rights status<select name="rights">'+options(['Review needed','Owned or licensed','Permission needed','Personal only'],'Review needed')+'</select></label>'+
-    '<label class="field">Notes<textarea name="notes" maxlength="1500" placeholder="Source, credits, variants or release questions"></textarea></label><div><button class="primary">Add album</button></div></form>'+
+    '<label class="field">Notes<textarea name="notes" maxlength="1500" placeholder="Source, credits, variants or release questions"></textarea></label><div><button class="primary">Add album</button></div></form></details>'+
     '<div class="albumlist">'+state.albums.map(a=>'<div class="albumrow"><div class="spread"><h3>'+esc(a.name)+'</h3><span class="badge '+(a.rights==='Owned or licensed'?'':'warm')+'">'+esc(a.rights)+'</span></div><p class="small">'+esc(a.notes)+'</p>'+link(a.url,'Open shared album','quiet')+
-    window.AlbumCurator.controls(a)+'<details><summary class="small">Edit album</summary><form class="formgrid" data-album-edit="'+esc(a.id)+'"><label class="field">Album name<input name="name" required maxlength="100" value="'+esc(a.name)+'"></label><label class="field">Album link<input name="url" type="url" value="'+esc(a.url)+'"></label><label class="field">Rights status<select name="rights">'+options(['Review needed','Owned or licensed','Permission needed','Personal only'],a.rights)+'</select></label><label class="field">Notes<textarea name="notes" maxlength="1500">'+esc(a.notes)+'</textarea></label><div><button class="quiet">Save changes</button></div></form></details></div>').join('')+'</div></section>'+
-    '<section class="card"><h2>Duplicate scan</h2><p>Choose local image files after downloading an album. The scanner compares SHA-256 hashes and keeps names and hashes for later scans. Related crops, edits, and re-exports need visual review.</p><label class="field">Files to compare<input id="scan-files" type="file" accept="image/*" multiple></label>'+
-    '<p id="scan-status" role="status" class="small">'+state.files.length+' unique fingerprints saved.</p><div id="scan-output"></div><h3>Overlap checklist</h3><ul class="checkslist"><li>Pick one master for an exact duplicate.</li><li>Co-locate alternate crops and stylized edits.</li><li>Confirm credit and permission before adding files to a commercial batch.</li></ul></section></div>';
+    '<button type="button" class="quiet" data-browse-album="'+esc(a.id)+'">Browse in catalog</button>'+window.AlbumCurator.controls(a)+'<details><summary class="small">Edit album</summary><form class="formgrid" data-album-edit="'+esc(a.id)+'"><label class="field">Album name<input name="name" required maxlength="100" value="'+esc(a.name)+'"></label><label class="field">Album link<input name="url" type="url" value="'+esc(a.url)+'"></label><label class="field">Rights status<select name="rights">'+options(['Review needed','Owned or licensed','Permission needed','Personal only'],a.rights)+'</select></label><label class="field">Notes<textarea name="notes" maxlength="1500">'+esc(a.notes)+'</textarea></label><div><button class="quiet">Save changes</button></div></form></details></div>').join('')+'</div></details></div></div>';
 }
 function renderSystems(){
   return pageIntro('Operations','Systems','Manage your workspace, backups, and lead updates.')+setupCard()+
@@ -213,7 +213,7 @@ function renderSystems(){
     window.ARCHIVE_SYSTEMS.map(c=>'<section class="card"><h3>'+esc(c.title)+'</h3><p>'+esc(c.body)+'</p><div class="row">'+links(c.links)+'</div></section>').join('')+'</div>';
 }
 
-let requestedLead='';
+let requestedLead='', fingerprintMigration;
 function openRequested(){
   if(!requestedLead||current()!=='leads')return;
   const target=document.getElementById(requestedLead);
@@ -249,6 +249,14 @@ function render(){
   if(tab==='leads')renderLeadList();
   window.ArchiveIntake.mount(state.albums);
   window.AlbumCurator.mount(view,state.albums);
+  if(tab==='albums'){
+    window.AlbumCurator.migrate(state.albums).catch(error=>toast(error.message));
+    if(!fingerprintMigration&&state.files.length){
+      fingerprintMigration=window.MediaCatalog.importFingerprints(state.files).catch(error=>{
+        fingerprintMigration=null;toast(error.message);
+      });
+    }
+  }
   window.TakeoutIntake.mount(view);
   openRequested();
   window.WorkOrder.refreshStrip();
@@ -325,28 +333,6 @@ function calendar(){
   }
   lines.push('END:VCALENDAR','');download('archive-follow-ups.ics',lines.join('\r\n'),'text/calendar;charset=utf-8');
 }
-async function scanFiles(input){
-  const status=document.querySelector('#scan-status'),out=document.querySelector('#scan-output');
-  const selected=Array.from(input.files);
-  if(!selected.length)return;
-  const index=new Map(state.files.map(f=>[f.hash,f.name]));
-  const duplicates=[],failures=[];
-  let added=0;
-  input.disabled=true;status.textContent='Scanning '+selected.length+' files locally…';
-  for(const file of selected){
-    try{
-      const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
-      const hash=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
-      if(index.has(hash)){duplicates.push(file.name+' matches '+index.get(hash));continue;}
-      index.set(hash,file.name);state.files.push({hash,name:file.name,size:file.size});added++;
-    }catch{failures.push(file.name);}
-  }
-  saved();input.disabled=false;input.value='';
-  status.textContent=added+' new · '+duplicates.length+' exact duplicates · '+failures.length+' unreadable. '+state.files.length+' unique saved.';
-  out.innerHTML=(duplicates.length?'<ul class="files">'+duplicates.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul>':'')+
-    (failures.length?'<p class="small">Unreadable: '+esc(failures.join(', '))+'</p>':'');
-}
-
 document.addEventListener('click',e=>{const a=e.target.closest('[data-metric]');if(!a)return;filters={search:'',kind:'',album:'',status:a.dataset.metric==='due'?'Due today':a.dataset.metric==='cash'?'Cash received':''};});
 window.addEventListener('hashchange',()=>{window.scrollTo(0,0);render();});
 document.querySelector('#export').addEventListener('click',backup);
@@ -422,12 +408,11 @@ view.addEventListener('change',async event=>{
     try{applyLeadFeed(JSON.parse(await el.files[0].text()));if(saved())toast('Lead feed imported. Outreach history was kept.');}
     catch(error){toast(error.message||'Lead feed could not be read.');}
     finally{el.value='';}
-  }else if(el.id==='scan-files'){await scanFiles(el);}
-  else if(el.id==='import'&&el.files.length){
+  }else if(el.id==='import'&&el.files.length){
     try{
       const next=validate(JSON.parse(await el.files[0].text()));
       if(!confirm('Replace this browser’s Archive Desk data with the selected backup?')){el.value='';return;}
-      state=next;restoreLeads();if(saved()){render();toast('Backup restored.');}
+      state=next;fingerprintMigration=null;restoreLeads();if(saved()){render();toast('Backup restored.');}
     }catch(error){toast(error.message||'Backup could not be read.');}
   }
 });
@@ -457,16 +442,28 @@ view.addEventListener('submit',event=>{
     if(!values.name.trim()){toast('Enter an album name.');return;}
     if(values.url.trim()&&!url){toast('Use a valid web address.');return;}
     if(url&&state.albums.some(a=>a.url===url&&a.id!==id)){toast('That album link is already in the queue.');return;}
-    const record={id:id||crypto.randomUUID(),name:values.name.trim(),url,rights:values.rights,notes:values.notes.trim()};
+    const previous=id&&state.albums.find(a=>a.id===id);
+    const name=values.name.trim();
+    const aliases=previous&&previous.name!==name?[...new Set([...(previous.aliases||[]),previous.name])]:previous?.aliases;
+    const record={...previous,id:id||crypto.randomUUID(),name,url,rights:values.rights,notes:values.notes.trim(),aliases};
     if(id)state.albums=state.albums.map(a=>a.id===id?record:a);
     else state.albums.push(record);
-    if(saved()){render();toast(id?'Album updated.':'Album added.');}
+    if(saved()){
+      render();
+      view.querySelector('[data-catalog-albums]').open=true;
+      window.ArchiveIntake.targetAlbum(record.id);
+      toast(id?'Album updated.':'Album added. Selected as the import destination.');
+    }
   }else if(form.id==='licensing-site-form'){
     try {window.ArchiveLicensing.configure(values.site);toast('Licensing website saved.');}
     catch(error) {toast(error.message);}
   }else if(form.id==='profile-form'){
     if(saveWorkspaceProfile(values)){render();toast('Profile saved.');}
   }
+});
+view.addEventListener('click',event=>{
+  const album=event.target.closest('[data-browse-album]');
+  if(album)window.ArchiveIntake.browseAlbum(album.dataset.browseAlbum);
 });
 window.ArchiveIntake.bind(view);
 window.CreatorDesk.connect({

@@ -27,6 +27,11 @@
     ['[data-files],[data-zip],[data-open-album]','acquire']
   ];
   const rules=[
+    ['#photo-pick,[data-photo-run]','Select files or camera photos and choose their album. The queue is saved on this device.','Tap Import. Exact matches reuse a catalog record and can appear in more than one album.'],
+    ['[data-catalog-filter],[data-photo-inspect]','Find assets by album, type, rights, source availability or exact match history. Inspect an asset before using it.'],
+    ['[data-catalog-add]','Add your selected assets to an existing album. Each keeps its original catalog entry.'],
+    ['[data-catalog-show-archives]','Import a whole ZIP or reconnect Google Takeout exports. Linked ZIPs can supply originals when you need them.'],
+    ['[data-photo-curate]','Open curation for the album selected in the catalog. Rank images, review the shortlist and pass it to Workdesk.'],
     ['[data-order-action="build"]','Check the selected originals and use Deliverable Genome to build a private ZIP and a separate watermarked gallery.','Review both outputs and the quality warnings before approving.'],
     ['[data-order-action="pitch"]','Carry the saved, reviewed pitch and watermarked cover into the private Offer Desk.','Review the buyer, proof and access in the Offer Desk before issuing a link.'],
     ['[data-order-action="site"]','Open the approved watermarked gallery in a private Website Studio draft.','Review the gallery there. Use Publish only when you want that separate gallery page to become public.'],

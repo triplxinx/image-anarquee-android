@@ -53,7 +53,7 @@ window.FoundrySetup=(()=>{
       description:'Set these per album and deliverable. They control how assets are ranked, which source files render the output, its dimensions and crop, and whether a ZIP includes a manifest and preflight report.',
       steps:['Open an album’s Scan & curate panel. Supply the images you intend to work with, then set the brief, templates, and ranking controls.','After choosing your shortlist, open Manufacture selected deliverables and set the format and source quality. Under Deliverable Genome, set dimensions, color, layout, and packaging.','Run Check production quality against your actual selection before exporting.'],
       status:()=>'Configured per album',
-      actions:[{label:'Open scan and curation',tab:'albums',selector:'[data-curation] summary'}],
+      actions:[{label:'Open album curation',tab:'albums',selector:'[data-curation] summary'}],
       lesson:'manufacture'
     },
     {

@@ -5,8 +5,20 @@ const vm=require('node:vm');
 const {deflateRawSync}=require('node:zlib');
 
 const sandbox={window:{},Blob,TextDecoder,DecompressionStream};
-vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../dashboard/album-sources.js'),'utf8'),sandbox);
+const context=vm.createContext(sandbox);
+for(const file of ['media-catalog.js','album-sources.js']){
+  vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../dashboard',file),'utf8'),context);
+}
 const {discover,zipEntries}=sandbox.window.AlbumSources;
+
+function crc32(buffer){
+  let crc=0xffffffff;
+  for(const byte of buffer){
+    crc^=byte;
+    for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+  }
+  return (crc^0xffffffff)>>>0;
+}
 
 function zip(name,files,{zip64=false}={}){
   let offset=0;
@@ -17,9 +29,11 @@ function zip(name,files,{zip64=false}={}){
     const header=Buffer.alloc(30), row=Buffer.alloc(46), extra=Buffer.alloc(zip64?28:0);
     header.writeUInt32LE(0x04034b50);
     header.writeUInt16LE(method,8);
+    header.writeUInt32LE(crc32(data),14);
     header.writeUInt16LE(filename.length,26);
     row.writeUInt32LE(0x02014b50);
     row.writeUInt16LE(method,10);
+    row.writeUInt32LE(crc32(data),16);
     row.writeUInt32LE(zip64?0xffffffff:packed.length,20);
     row.writeUInt32LE(zip64?0xffffffff:data.length,24);
     row.writeUInt16LE(filename.length,28);
@@ -76,10 +90,11 @@ test('groups named Takeout albums across parts and skips metadata and unrelated 
   ];
   const result=await discover(files);
   const seattle=result.albums.find(album=>album.name==='Seattle');
-  assert.equal(seattle.entries.length,2);
-  assert.equal(seattle.skipped,1);
+  assert.equal(seattle.entries.length,3);
+  assert.equal(seattle.skipped,0);
   assert.equal(await (await seattle.entries[0].blob()).text(),'one');
-  assert.equal(await (await seattle.entries[1].blob()).text(),'two');
+  assert.equal(await (await seattle.entries[1].blob()).text(),'movie');
+  assert.equal(await (await seattle.entries[2].blob()).text(),'two');
   assert.equal(result.albums.length,2);
   assert.match(result.errors[0],/bad\.zip: ZIP directory missing/);
 });
@@ -99,4 +114,12 @@ test('reads a plain album ZIP through bounded random reads and defers image byte
   assert.equal(reads.length,4);
   assert.equal(await (await entry.blob()).text(),'photo');
   assert.equal(reads.length,6);
+});
+
+test('rejects a ZIP whose entry contents disagree with the directory checksum',async()=>{
+  const blob=zip('Damaged.zip',[['IMG.png','original',0]]);
+  const bytes=new Uint8Array(await blob.arrayBuffer());
+  bytes[30+'IMG.png'.length]^=1;
+  const [entry]=await zipEntries(new Blob([bytes]));
+  await assert.rejects(entry.blob(),/checksum differs/);
 });

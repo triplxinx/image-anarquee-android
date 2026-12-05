@@ -2,90 +2,122 @@
 window.AlbumCurator=(()=>{
   const android=location.hostname==='archive-launch-desk.internal';
   const sessions=new Map();
+  let refreshOpenAlbums=()=>{};
+  MediaCatalog.subscribe(()=>refreshOpenAlbums());
   const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const keywords=s=>new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);
   const session=id=>{
-    if(!sessions.has(id))sessions.set(id,{rows:[],ids:new Set(),picks:[],busy:false,message:'Choose the photos you want iA to consider.'});
+    if(!sessions.has(id))sessions.set(id,{rows:[],picks:[],busy:false,message:'Loading photos from the media catalog…'});
     return sessions.get(id);
   };
   let dbPromise;
   function database(){return dbPromise||=(new Promise((resolve,reject)=>{const q=indexedDB.open('777-curation-v1',1);q.onupgradeneeded=()=>{q.result.createObjectStore('rows',{keyPath:['album','key']});q.result.createObjectStore('settings',{keyPath:'album'});};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error); }));}
   async function store(name,mode,fn){const db=await database();return new Promise((resolve,reject)=>{const tx=db.transaction(name,mode),q=fn(tx.objectStore(name));tx.oncomplete=()=>resolve(q.result);tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}
-  function persistRow(album,row){const {blob,...data}=row;return store('rows','readwrite',t=>t.put({...data,album:String(album)}));}
+  const migrations=new Map();
+  function persistRow(album,row){
+    return store('rows','readwrite',t=>t.put({album:String(album),key:row.key,catalogHash:row.key,
+      group:row.group,visualHash:row.visualHash,receipt:row.receipt,published:row.published}));
+  }
   function persistSettings(album,s){return store('settings','readwrite',t=>t.put({album:String(album),brief:s.brief||'',limit:s.limit||12,genome:s.genome,deliverable:s.deliverable,lastError:s.lastError,niche:s.niche,picks:s.picks.map(p=>({key:p.row.key,chosen:p.chosen,score:p.score,reason:p.reason}))}));}
-  async function hash(blob){
-    const bytes=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
-    return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+  async function migrateAlbum(album){
+    const id=String(album.id);
+    if(!migrations.has(id))migrations.set(id,(async()=>{
+      const rows=await store('rows','readonly',t=>t.getAll(IDBKeyRange.bound([id,''],[id,'\uffff'])));
+      for(const row of rows){
+        if(row.catalogHash)continue;
+        const key=await MediaCatalog.importLegacy(row,album);
+        // Keep the old key as an alias for saved shortlists until their next save.
+        await store('rows','readwrite',t=>t.put({album:id,key:row.key,catalogHash:key,group:row.group,
+          visualHash:row.visualHash,receipt:row.receipt,published:row.published}));
+      }
+    })().catch(error=>{migrations.delete(id);throw error;}));
+    return migrations.get(id);
   }
-  function restoredBlob(row){
-    return async()=>{
-      if(!row.source?.archive)throw Error('Reselect the source photo or ZIP to retrieve the original.');
-      const blob=await AlbumSources.linkedOriginal(row.source);
-      if(await hash(blob)!==row.key)throw Error('The ZIP photo changed. Relink and scan the current archive.');
-      return blob;
-    };
+  async function migrate(albums){
+    for(const album of albums)await migrateAlbum(album);
   }
-  async function restore(album,s){if(s.restored)return; if(s.loading)return s.loading;s.loading=(async()=>{const id=String(album),rows=await store('rows','readonly',t=>t.getAll(IDBKeyRange.bound([id,''],[id,'\uffff'])));const cfg=await store('settings','readonly',t=>t.get(id));s.rows=rows.map(row=>({...row,blob:restoredBlob(row)}));s.ids=new Set(rows.map(r=>r.key));s.genome={...CurationGenome.defaults(),...cfg?.genome};s.deliverable={...DeliverableGenome.defaults(),...cfg?.deliverable};s.lastError=cfg?.lastError;s.niche=cfg?.niche;s.brief=cfg?.brief||'';s.limit=cfg?.limit||12;s.picks=(cfg?.picks||[]).map(p=>({...p,row:s.rows.find(r=>r.key===p.key)})).filter(p=>p.row);s.message=rows.length+' photos restored. Linked Takeout ZIPs can supply originals.';s.restored=true;})();try{await s.loading;}finally{s.loading=null;}}
-  function sourceKey(item){
-    return item.source?.archive?item.source.archive+':'+item.source.offset:null;
+  async function albumRows(album){
+    await migrateAlbum(album);
+    const id=String(album.id);
+    const [records,annotations]=await Promise.all([
+      MediaCatalog.albumPhotos(album),store('rows','readonly',t=>t.getAll(IDBKeyRange.bound([id,''],[id,'\uffff'])))
+    ]);
+    const metadata=new Map();
+    for(const row of annotations){
+      if(!metadata.has(row.catalogHash)||row.key===row.catalogHash)metadata.set(row.catalogHash,row);
+    }
+    return {rows:records.map(record=>{
+      const annotation=metadata.get(record.hash);
+      const group=annotation?.group||[record.palette,record.width>record.height*1.15?'landscape':
+        record.height>record.width*1.15?'portrait':'square'].filter(Boolean).join(' ');
+      return {key:record.hash,saved:record.hash,name:record.name,width:record.width,height:record.height,
+        size:record.size,group,palette:record.palette,contrast:record.contrast,visualHash:annotation?.visualHash,
+        subjects:record.wide?.subjects,styles:record.wide?.styles,receipt:annotation?.receipt,published:annotation?.published};
+    }),aliases:new Map(annotations.map(row=>[row.key,row.catalogHash]))};
   }
-  async function scanEntries(album,s,entries,report,signal){
+  async function restore(album,s){
+    if(s.restored)return;
+    if(s.loading)return s.loading;
+    s.loading=(async()=>{
+      const [{rows,aliases},cfg]=await Promise.all([albumRows(album),store('settings','readonly',t=>t.get(String(album.id)))]);
+      s.rows=rows;
+      s.genome={...CurationGenome.defaults(),...cfg?.genome};
+      s.deliverable={...DeliverableGenome.defaults(),...cfg?.deliverable};
+      s.lastError=cfg?.lastError;s.niche=cfg?.niche;s.brief=cfg?.brief||'';s.limit=cfg?.limit||12;
+      const byKey=new Map(rows.map(row=>[row.key,row]));
+      s.picks=(cfg?.picks||[]).map(p=>({...p,row:byKey.get(aliases.get(p.key)||p.key)})).filter(p=>p.row);
+      s.message=rows.length+' photos available from the media catalog.';
+      s.restored=true;
+    })();
+    try{await s.loading;}finally{s.loading=null;}
+  }
+
+  async function loadPreviews(picks){
+    for(const {row} of picks){
+      if(!row.thumbnail)row.thumbnail=(await ArchiveIntake.getAsset(row.key))?.thumbnail;
+    }
+  }
+
+  async function scanEntries(album,entries,report,signal){
     let added=0,failed=0,dupes=0;
-    const existing=new Map(s.rows.map(row=>[row.key,row]));
-    const linked=new Set(s.rows.map(sourceKey).filter(Boolean));
+    const errors=[];
     for(const [index,item] of entries.entries()){
       if(signal?.aborted)break;
-      const reference=sourceKey(item);
       try{
-        if(reference&&linked.has(reference)){dupes++;continue;}
-        const blob=await item.blob(true),key=item.id||await hash(blob);
-        if(existing.has(key)){
-          const row=existing.get(key);
-          if(item.source?.archive){
-            await persistRow(album,{...row,source:item.source});
-            row.source=item.source;
-            row.blob=restoredBlob(row);
-            linked.add(reference);
-          }else if(!row.source?.archive)row.blob=item.blob;
-          dupes++;continue;
-        }
-        const info=await ArchiveIntake.preview(blob);
-        const width=Number(item.width)||info.width,height=Number(item.height)||info.height;
-        const row={...item,...info,key,width,height,group:info.palette+' '+(width>height*1.15?'landscape':height>width*1.15?'portrait':'square')};
-        await persistRow(album,row);
-        if(item.source?.archive)row.blob=restoredBlob(row);
-        s.rows.push(row);
-        existing.set(key,row);
-        s.ids.add(key);
-        if(reference)linked.add(reference);
-        added++;
+        const blob=await item.blob(true);
+        if(signal?.aborted)break;
+        const result=await MediaCatalog.ingest(blob,{album,name:item.name,source:item.source,
+          keep:!item.source?.archive,preview:ArchiveIntake.preview});
+        if(result.duplicate)dupes++;else added++;
       }catch(error){
-        if(error.name==='QuotaExceededError')throw Error('Device storage is full. Indexed photos were saved. Free some space and retry.');
+        if(error.name==='QuotaExceededError')throw Error('Device storage is full. Indexed files were saved. Free space and retry.');
         failed++;
-      }finally{if(index%10===0)report('Scanning '+(index+1)+' of '+entries.length+'…');}
+        if(errors.length<5)errors.push(item.name+': '+error.message);
+      }
+      if((index+1)%10===0||index===entries.length-1)report('Indexed '+(index+1)+' of '+entries.length+'…');
     }
-    return {added,failed,dupes};
+    return {added,failed,dupes,errors};
   }
-  function scanSummary(s,{added,failed,dupes}){
-    return s.rows.length+' indexed · '+added+' new · '+dupes+' repeated · '+failed+' unreadable.';
+  function scanSummary({added,failed,dupes,errors}){
+    return added+' new · '+dupes+' exact matches · '+failed+' unreadable.'+(errors?.length?' '+errors.join(' · '):'');
   }
   async function importTakeout(album,entries,report,signal){
     const s=session(album.id);
-    if(s.busy)throw Error('This album is already scanning. Wait for it to finish, then retry.');
+    if(s.busy)throw Error('This album is already importing. Wait for it to finish, then retry.');
     s.busy=true;
     try{
-      await restore(album.id,s);
-      const result=await scanEntries(album.id,s,entries,report,signal);
-      s.message=scanSummary(s,result);
+      const result=await scanEntries(album,entries,report,signal);
+      s.restored=false;
+      await restore(album,s);
+      s.message=scanSummary(result);
       return result;
     }finally{s.busy=false;}
   }
   function controls(a){
-    return `<details class="curation" data-curation="${safe(a.id)}"><summary>Scan &amp; curate this album</summary>
-      <p>Open the source album, select authorized photos or add a downloaded ZIP. Scan in multiple batches; thumbnails and shortlist are saved locally. Keep linked Android Takeout ZIPs available for unsaved originals. For other sources, reselect them after restarting.</p>
-      <label>Google Photos album link <input type="url" data-album-link placeholder="https://photos.app.goo.gl/…"></label><button type="button" data-open-album>Open album in Google Photos</button><button type="button" data-clear-scan>Clear saved scan</button>
-      <fieldset data-fields><label>Scan photos <input type="file" data-files accept="image/*" multiple></label>
-      <label>Scan an album ZIP <input type="file" data-zip accept=".zip,application/zip"></label>
+    return `<details class="curation" data-curation="${safe(a.id)}"><summary>Curate this album</summary>
+      <p>Curate the images already in this album. Add files or import a ZIP from Media Intake to update the selection.</p>
+      <label>Google Photos album link <input type="url" data-album-link placeholder="https://photos.app.goo.gl/…"></label><button type="button" data-open-album>Open album in Google Photos</button><button type="button" data-clear-scan>Clear shortlist</button>
+      <fieldset data-fields>
       ${android?'':`<details data-google-setup><summary>Connect Google Photos directly</summary><label>Google OAuth web client ID <input data-client placeholder="…apps.googleusercontent.com"></label>
       <button type="button" data-google>Start Google selection</button></details>`}
       <label>Subject or buyer brief <input data-brief placeholder="e.g. Seattle night photography"></label>
@@ -129,6 +161,8 @@ window.AlbumCurator=(()=>{
     } finally {bmp.close();}
   }
   function mount(view,albums){
+    const live=[];
+    refreshOpenAlbums=()=>{for(const refresh of live)refresh();};
     for(const root of view.querySelectorAll('[data-curation]')){
       const a=albums.find(x=>String(x.id)===root.dataset.curation),s=session(a.id),q=k=>root.querySelector('[data-'+k+']');
       const report=msg=>{s.message=msg;q('message').textContent=msg;};
@@ -151,12 +185,49 @@ window.AlbumCurator=(()=>{
       q('validate').onclick=()=>work(async()=>{report('Checking current topic evidence and saved verified briefs…');s.niche=await WideNet.validateCuration(q('topic').value.trim(),[s.brief,CurationGenome.describe(s.genome)].join(' '));showNiche();report('Niche evidence recorded. Review buyer fit and competition.');});
       function productionUI(){const g=s.deliverable||=DeliverableGenome.defaults(),box=q('deliverable-settings');box.replaceChildren();for(const [k,label,type,min,max] of [['width','Output width px','number',800,4000],['columns','Columns','number',1,4],['margin','Margin px','number',8,100],['heading','Title size px','number',24,100],['dpi','Target DPI (planning)','number',72,600],['physicalWidth','Physical width inches','number',1,40],['background','Background','color'],['foreground','Text','color'],['layout','Fit or crop','select'],['package','Export ZIP with manifest and QC','checkbox']]){const l=document.createElement('label'),i=document.createElement(type==='select'?'select':'input');l.textContent=label+' ';if(type==='select'){for(const v of ['contain','cover'])i.add(new Option(v,v));}else i.type=type;if(min!==undefined){i.min=min;i.max=max;i.step=k==='physicalWidth'?.1:1;}if(type==='checkbox')i.checked=g[k];else i.value=g[k];i.onchange=()=>{g[k]=type==='checkbox'?i.checked:type==='number'?Number(i.value):i.value;persistSettings(a.id,s).catch(e=>report(e.message));};l.append(i);box.append(l,document.createElement('br'));}}
       function productionOptions(){return {resolution:q('resolution').value,rights:q('production-rights').checked,genome:s.deliverable};}
-      function checkProduction(){const opts=productionOptions(),qc=DeliverableGenome.preflight(s.picks,q('product-format').value,opts,s.deliverable);q('qc').textContent=[qc.errors.length?'BLOCKED':'Preflight passed — visual review required',...qc.errors.map(x=>'ERROR: '+x),...qc.warnings.map(x=>'WARNING: '+x)].join('\n');return qc;}
-      q('preflight').onclick=()=>work(async()=>{checkProduction();});
+      async function checkProduction(){const chosen=s.picks.filter(p=>p.chosen),opts=productionOptions();
+        await loadPreviews(chosen);
+        if(opts.resolution==='original')for(const {row} of chosen)await MediaCatalog.assertRights(await MediaCatalog.metadata(row.saved));
+        const qc=DeliverableGenome.preflight(s.picks,q('product-format').value,opts,s.deliverable);q('qc').textContent=[qc.errors.length?'BLOCKED':'Preflight passed — visual review required',...qc.errors.map(x=>'ERROR: '+x),...qc.warnings.map(x=>'WARNING: '+x)].join('\n');return qc;}
+      q('preflight').onclick=()=>work(async()=>{await checkProduction();});
       q('diagnostics').onclick=()=>work(async()=>{const data={created:new Date().toISOString(),module:'curation',indexed:s.rows.length,selected:s.picks.filter(p=>p.chosen).length,configuration:s.deliverable,lastError:s.lastError||null,publication:s.rows.filter(r=>r.receipt).map(r=>({status:r.receipt.status,localVerified:r.receipt.localVerified,publicVerified:r.receipt.publicVerified,error:r.receipt.error}))};await CurationManufacture.save({name:'777-diagnostics.json',blob:new Blob([JSON.stringify(data,null,2)],{type:'application/json'})});});
-      q('manufacture').onclick=()=>work(async()=>{const qc=checkProduction();if(qc.errors.length)throw Error('QC_PREFLIGHT: '+qc.errors.join('; '));const title=q('product-title').value.trim()||s.genome?.concept||a.name;const opts=productionOptions();let product=await CurationManufacture.manufacture(s.picks,s.genome,title,q('product-format').value,report,opts);if(s.deliverable.package)product=await DeliverableGenome.packageProduct(product,{deliverable:qc.genome,curation:s.genome,format:q('product-format').value,title},qc,s.picks,opts);await CurationManufacture.save(product);report('Private deliverable generated; complete the save dialog. No publication.');});
-      q('product-desk').onclick=()=>work(async()=>{const chosen=s.picks.filter(p=>p.chosen);if(!chosen.length)throw Error('Select images first.');const title=q('product-title').value.trim()||s.genome?.concept||a.name;const notes=[CurationGenome.describe(s.genome),'Format: '+q('product-format').value,'Selected images: '+chosen.map(p=>p.row.name).join(', '),'Evidence: '+(s.niche?.briefs||[]).map(b=>b.title+' '+b.url).join('; '),'Rights and source resolution require review before commercial delivery.'].join('\n').slice(0,3000);const row={id:crypto.randomUUID(),name:title,kind:'prospect',category:q('product-format').value==='html'?'landing':'design',verified:false,approval:'draft',notes,quoteScope:'Prepare '+q('product-format').value+' using '+chosen.length+' selected images.',assetSelection:chosen.map(p=>p.row.saved).filter(Boolean).join(',')};if(!window.ArchiveWorkdesk.addCampaign(row))throw Error('Workdesk save failed');location.hash='workdesk';});
-      q('cluster').onclick=()=>work(async()=>{const limit=Math.max(0,Math.min(16,Number(q('distance').value)||0));const groups=await CurationManufacture.cluster(s.rows,limit,report);for(const [i,g] of groups.entries())for(const row of g){row.group='visual-'+i;await persistRow(a.id,row);}q('cluster-result').textContent=groups.length+' visual groups · '+groups.filter(g=>g.length>1).length+' groups with similar images. No photos deleted.';report('Visual groups saved; curate again to diversify selections.');});
+      q('manufacture').onclick=()=>work(async()=>{const qc=await checkProduction();if(qc.errors.length)throw Error('QC_PREFLIGHT: '+qc.errors.join('; '));const title=q('product-title').value.trim()||s.genome?.concept||a.name;const opts=productionOptions();let product=await CurationManufacture.manufacture(s.picks,s.genome,title,q('product-format').value,report,opts);if(s.deliverable.package)product=await DeliverableGenome.packageProduct(product,{deliverable:qc.genome,curation:s.genome,format:q('product-format').value,title},qc,s.picks,opts);await CurationManufacture.save(product);report('Private deliverable generated; complete the save dialog. No publication.');});
+      q('product-desk').onclick=()=>work(async()=>{
+        const chosen=s.picks.filter(p=>p.chosen);
+        if(!chosen.length||chosen.length>24)throw Error('Select 1–24 images for a work order.');
+        const keys=[];
+        for(const {row} of chosen){
+          if(/^[a-f0-9]{64}$/.test(row.saved))keys.push(row.saved);
+          else{
+            const blob=await ArchiveIntake.savedOriginal(row.saved);
+            if(!blob)throw Error('Relink or reimport the original for '+row.name+'.');
+            keys.push(await ArchiveIntake.saveCurated(blob,row.name,a));
+          }
+        }
+        const title=q('product-title').value.trim()||s.genome?.concept||a.name;
+        const format=q('product-format').value;
+        const notes=[CurationGenome.describe(s.genome),'Selected images: '+chosen.map(p=>p.row.name).join(', '),
+          'Evidence: '+(s.niche?.briefs||[]).map(b=>b.title+' '+b.url).join('; ')].join('\n').slice(0,3000);
+        const row={id:crypto.randomUUID(),name:title,kind:'prospect',category:format==='html'?'landing':'design',
+          verified:false,approval:'draft',notes,assetSelection:[...new Set(keys)].join(','),
+          workSpec:{...s.deliverable,title,format,rights:false},quoteScope:'Prepare '+format+' using '+chosen.length+' selected images.'};
+        if(!window.ArchiveWorkdesk.addCampaign(row))throw Error('Workdesk save failed.');
+        window.ArchiveWorkdesk.focus(row.id);
+      });
+      q('cluster').onclick=()=>work(async()=>{
+        const limit=Math.max(0,Math.min(16,Number(q('distance').value)||0));
+        s.rows=(await albumRows(a)).rows;
+        for(const [index,row] of s.rows.entries()){
+          if(row.visualHash)continue;
+          const asset=await ArchiveIntake.getAsset(row.key);
+          if(asset?.thumbnail)row.visualHash=await CurationManufacture.fingerprint(asset.thumbnail);
+          if(index%25===0)report('Reading image fingerprints '+(index+1)+' of '+s.rows.length+'…');
+        }
+        const groups=await CurationManufacture.cluster(s.rows.filter(row=>row.visualHash),limit,report);
+        for(const [i,group] of groups.entries())for(const row of group){row.group='visual-'+i;await persistRow(a.id,row);}
+        q('cluster-result').textContent=groups.length+' visual groups · '+groups.filter(group=>group.length>1).length+' with similar photos.';
+        report('Clusters saved. Curate again to spread the shortlist across groups.');
+      });
       function showReceipts(){const box=q('gallery-receipts');box.replaceChildren();for(const {row} of s.picks){const r=row.receipt;if(!r)continue;const line=document.createElement('p');line.textContent=row.name+' — '+(r.written?'Stored':'Not stored')+' · '+(r.localVerified?'Local HTTP verified':'Local HTTP unverified')+' · '+(r.publicVerified?'Public HTTP verified':'Public HTTP unverified')+(r.error?' · '+r.error:'');box.append(line);if(r.publicVerified&&r.path){const link=document.createElement('a');link.href='https://777.xxxink.xyz'+r.path;link.textContent='Open verified image';box.append(link);}}}
       q('verify-gallery').onclick=()=>work(async()=>{if(!android||!window.ArchiveNative?.verify777GalleryReceipt)throw Error('Native receipt verification unavailable. Use the website gallery directly.');let verified=0;for(const {row} of s.picks.filter(p=>p.chosen)){if(!row.receipt?.written)continue;const r=JSON.parse(ArchiveNative.verify777GalleryReceipt(row.receipt.path,row.receipt.hash));Object.assign(row.receipt,r);await persistRow(a.id,row);if(r.publicVerified)verified++;showReceipts();}report(verified+' public image links verified. Gallery presentation still requires visual review.');});
       function update(){
@@ -164,34 +235,37 @@ window.AlbumCurator=(()=>{
         q('rank').className=s.rows.length?'primary':'quiet';q('review').hidden=!s.picks.length;
         q('save').disabled=q('publish').disabled=q('manufacture').disabled=q('validate').disabled=q('product-desk').disabled=q('verify-gallery').disabled=s.busy;q('message').textContent=s.message;
       }
-      function draw(){
+      let drawId=0;
+      async function draw(){
+        const ticket=++drawId;
+        try{await loadPreviews(s.picks);}catch(error){report(error.message);return;}
+        if(ticket!==drawId||!root.isConnected)return;
         for(const img of q('picks').querySelectorAll('img'))URL.revokeObjectURL(img.src);
         q('picks').replaceChildren();
         for(const p of s.picks){
           const label=document.createElement('label'),check=document.createElement('input'),img=document.createElement('img');
           check.type='checkbox';check.checked=p.chosen;check.onchange=()=>{p.chosen=check.checked;persistSettings(a.id,s).catch(e=>report(e.message));};
-          img.src=URL.createObjectURL(p.row.thumbnail);img.alt='';img.width=96;
+          if(p.row.thumbnail)img.src=URL.createObjectURL(p.row.thumbnail);img.alt='';img.width=96;
           img.onload=img.onerror=()=>URL.revokeObjectURL(img.src);
           label.append(check,img,document.createTextNode(p.row.name+' · '+p.reason));q('picks').append(label);
         }showReceipts();update();
       }
       async function work(fn){
         if(s.busy)return;s.busy=true;update();
-        try{await restore(a.id,s);await fn();await persistSettings(a.id,s);}catch(e){s.lastError={at:new Date().toISOString(),message:String(e.message||'Operation interrupted').slice(0,500)};report(s.lastError.message+' — check source access, configuration and available storage; retry after correction.');await persistSettings(a.id,s).catch(()=>{});}
+        try{await restore(a,s);await fn();await persistSettings(a.id,s);}catch(e){s.lastError={at:new Date().toISOString(),message:String(e.message||'Operation interrupted').slice(0,500)};report(s.lastError.message+' — check source access, configuration and available storage; retry after correction.');await persistSettings(a.id,s).catch(()=>{});}
         finally{s.busy=false;draw();if(!root.isConnected)mountCurrent();}
       }
       function mountCurrent(){const current=document.querySelector('#content');if(current)mount(current,albums);}
       async function scan(entries){
-        const result=await scanEntries(a.id,s,entries,report);
-        report(scanSummary(s,result));
+        const result=await scanEntries(a,entries,report);
+        s.rows=(await albumRows(a)).rows;
+        report(scanSummary(result));
       }
       q('album-link').value=localStorage.getItem('777-album-link:'+a.id)||a.url||'';
       q('open-album').onclick=()=>{try{const u=new URL(q('album-link').value);if(u.protocol!=='https:'||!['photos.app.goo.gl','photos.google.com'].includes(u.hostname)||u.username||u.password)throw Error('Enter a Google Photos HTTPS album link');localStorage.setItem('777-album-link:'+a.id,u.href);const link=document.createElement('a');link.href=u.href;link.target='_blank';link.rel='noopener';link.click();}catch(e){report(e.message);}};
-      q('clear-scan').onclick=()=>{if(!confirm('Clear this album scan and shortlist? Accepted originals are not deleted.'))return;work(async()=>{const id=String(a.id);await store('rows','readwrite',t=>t.delete(IDBKeyRange.bound([id,''],[id,'\uffff'])));s.rows=[];s.ids.clear();s.picks=[];report('Scan cleared');});};
+      q('clear-scan').onclick=()=>work(async()=>{s.picks=[];report('Shortlist cleared.');});
       q('brief').onchange=()=>{s.brief=q('brief').value;persistSettings(a.id,s).catch(e=>report(e.message));};
       q('limit').onchange=()=>{s.limit=Number(q('limit').value)||12;persistSettings(a.id,s).catch(e=>report(e.message));};
-      q('files').onchange=e=>{const files=Array.from(e.target.files);e.target.value='';work(()=>scan(files.map(f=>({name:f.name,blob:async()=>f}))));};
-      q('zip').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)work(async()=>scan(await AlbumSources.zipEntries(f)));};
       if(!android){
         q('google-setup').ontoggle=()=>{
           if(!q('google-setup').open||document.getElementById('google-identity'))return;
@@ -208,12 +282,22 @@ window.AlbumCurator=(()=>{
           }finally{q('cancel').hidden=q('picker').hidden=true;}
         });
       }
-      q('rank').onclick=()=>{if(s.busy)return;s.brief=q('brief').value;s.limit=Number(q('limit').value)||12;s.picks=CurationGenome.rank(s.rows,q('brief').value,window.WideNet?.currentDemandTitles?.()||[],Math.max(1,Math.min(60,Number(q('limit').value)||12)),s.genome);
-        report('Review '+s.picks.length+' suggested photos. Uncheck any you want to leave out.');persistSettings(a.id,s).catch(e=>report(e.message));draw();};
+      q('rank').onclick=()=>work(async()=>{
+        s.brief=q('brief').value;s.limit=Number(q('limit').value)||12;
+        s.rows=(await albumRows(a)).rows;
+        s.picks=CurationGenome.rank(s.rows,s.brief,window.WideNet?.currentDemandTitles?.()||[],
+          Math.max(1,Math.min(60,s.limit)),s.genome);
+        report('Review '+s.picks.length+' suggested photos. Uncheck any you want to leave out.');
+      });
       async function accept(publish){
         const selected=s.picks.filter(p=>p.chosen);
         if(!selected.length)throw Error('Select at least one photo.');
         if(publish&&!q('rights').checked)throw Error('Confirm permission for the selected previews.');
+        if(publish)for(const {row} of selected){
+          const meta=await MediaCatalog.metadata(row.saved);
+          await MediaCatalog.assertRights(meta);
+          if(!row.published&&!meta?.original&&!meta?.linked)throw Error('Relink or reimport '+row.name+' before publishing.');
+        }
         const token=q('token')?.value.trim();
         if(publish&&android&&!window.ArchiveNative?.publish777Proof)throw Error('Install the unified 777 build to publish locally.');
         const url=android?new URL('https://777.xxxink.xyz/'):new URL('../',location.href);
@@ -222,10 +306,12 @@ window.AlbumCurator=(()=>{
         let done=0;
         for(const {row} of selected){
           report((publish?'Publishing':'Saving')+' '+(done+1)+' of '+selected.length+'…');
-          if(!row.saved){const original=await row.blob(false);row.saved=await ArchiveIntake.saveCurated(original,row.name,a.name,row);await persistRow(a.id,row);}
+          if(!publish)await MediaCatalog.keepOriginal(row.saved);
+          const original=publish&&!row.published?await ArchiveIntake.savedOriginal(row.saved):null;
+          if(publish&&!row.published&&!original)throw Error('Relink or reimport '+row.name+' before publishing.');
           if(publish&&!row.published){
             if(android){
-              const blob=await proof(await ArchiveIntake.savedOriginal(row.saved),a.name);
+              const blob=await proof(original,a.name);
               const jpeg=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
               if(!ArchiveNative.publish777ProofReceipt)throw Error('Install the new receipt-enabled APK.');
               row.receipt=JSON.parse(ArchiveNative.publish777ProofReceipt(a.name,row.name,jpeg));await persistRow(a.id,row);showReceipts();
@@ -233,7 +319,7 @@ window.AlbumCurator=(()=>{
               row.published=true;await persistRow(a.id,row);
             }else{
             const form=new FormData();for(const [key,val] of Object.entries({csrf,source:'curated-proof',approved:'1',title:row.name,gallery:a.name}))form.set(key,val);
-            form.set('file',await proof(await ArchiveIntake.savedOriginal(row.saved),a.name),'preview.jpg');url.search='?action=upload';
+            form.set('file',await proof(original,a.name),'preview.jpg');url.search='?action=upload';
             const r=await fetch(url,{method:'POST',headers:android?{Authorization:'Bearer '+token}:{},body:form,redirect:'error'});
             if(!r.ok||!(await r.json()).public)throw Error('Site did not confirm publication. '+done+' completed. Check the site setup and retry.');row.published=true;await persistRow(a.id,row);
             }
@@ -244,9 +330,29 @@ window.AlbumCurator=(()=>{
         ArchiveIntake.mount(albums);
       }
       q('save').onclick=()=>work(()=>accept(false));q('publish').onclick=()=>work(()=>accept(true));
-      update();restore(a.id,s).then(()=>{q('brief').value=s.brief;q('limit').value=s.limit;genomeUI();productionUI();showNiche();}).catch(e=>report(e.message)).finally(draw);
+      let initialized=false, refreshing=false;
+      async function refresh(){
+        if(!root.isConnected||!root.open||s.busy||refreshing)return;
+        refreshing=true;
+        try{
+          await restore(a,s);
+          s.rows=(await albumRows(a)).rows;
+          if(!initialized){
+            q('brief').value=s.brief;q('limit').value=s.limit;
+            genomeUI();productionUI();showNiche();initialized=true;
+            await draw();
+          }
+          report(s.rows.length+' photos available from the media catalog.'+(s.picks.length?' · '+s.picks.length+' shortlisted':''));
+          update();
+        }catch(error){report(error.message);}
+        finally{refreshing=false;}
+      }
+      root.ontoggle=()=>void refresh();
+      live.push(()=>void refresh());
+      update();
+      if(root.open)void refresh();
     }
   }
   window.addEventListener('pagehide',()=>{for(const s of sessions.values())for(const close of s.cleanup||[])close();});
-  return {controls,mount,rank,importTakeout,proof};
+  return {controls,mount,rank,importTakeout,migrate,proof};
 })();

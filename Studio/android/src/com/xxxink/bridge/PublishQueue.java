@@ -7,7 +7,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import org.json.*;
-final class PublishQueue {
+public final class PublishQueue {
  static final String PREF="folder-source";
  static void choose(HostActivity a){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);a.startActivityForResult(i,41);}
  static void accept(HostActivity a,Intent data){try{Uri u=data.getData();a.getContentResolver().takePersistableUriPermission(u,data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION);a.getSharedPreferences(PREF,0).edit().putString("uri",u.toString()).apply();a.status.setText("Folder linked. Use Queue folder to stage its files.");}catch(Exception e){a.status.setText("Folder link failed: "+e.getMessage());}}
@@ -116,6 +116,109 @@ final class PublishQueue {
    }
   }
  }
+ /** Accept a verified original into the same private queue used for approved folder imports. */
+ public static synchronized String stageCatalogItem(Context context,String hash,String name,String data) throws Exception {
+  final int maxBytes=32*1024*1024;
+  if(hash==null||!hash.matches("[0-9a-f]{64}")||data==null||data.length()>45_000_000)
+   throw new IOException("The site queue accepts catalog files up to 32 MiB");
+  name=name==null?"":name.replaceAll("[^A-Za-z0-9 ._-]","_").trim();
+  if(name.length()>160||!allowed(name)||!name.toLowerCase(Locale.ROOT).matches(".*\\.(pdf|txt|mp4|webm|mp3|wav)$"))
+   throw new IOException("Use PDF, TXT, MP4, WebM, MP3 or WAV for this queue");
+  String id=UUID.nameUUIDFromBytes(("catalog:"+hash).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+  File job=new File(dir(context),id);
+  File ready=new File(job,"ready.json"),done=new File(job,"done.json");
+  if(done.isFile())return "This original was previously published from the site queue.";
+  if(ready.isFile())return "Already staged in the private website queue.";
+  Files.createDirectories(job.toPath());
+  File staging=File.createTempFile("catalog-",".tmp",job), payload=new File(job,"payload"),
+   metadata=new File(job,"catalog-metadata.tmp");
+  boolean complete=false;
+  try{
+   java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+   try(InputStream source=new android.util.Base64InputStream(new ByteArrayInputStream(
+       data.getBytes(java.nio.charset.StandardCharsets.US_ASCII)),android.util.Base64.DEFAULT);
+       OutputStream sink=new FileOutputStream(staging)){
+    byte[] buffer=new byte[65536];long length=0;
+    for(int n;(n=source.read(buffer))!=-1;){
+     length+=n;if(length>maxBytes)throw new IOException("This file exceeds the 32 MiB site queue limit");
+     digest.update(buffer,0,n);sink.write(buffer,0,n);
+    }
+    if(length==0)throw new IOException("The file is empty");
+   }
+   byte[] expected=new byte[32];
+   for(int i=0;i<expected.length;i++)expected[i]=(byte)Integer.parseInt(hash.substring(i*2,i*2+2),16);
+   if(!java.security.MessageDigest.isEqual(expected,digest.digest()))throw new IOException("Catalog file checksum differs");
+   Files.move(staging.toPath(),payload.toPath(),StandardCopyOption.REPLACE_EXISTING);
+   JSONObject information=new JSONObject().put("name",name).put("folder",folder(name));
+   Files.write(metadata.toPath(),information.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+   Files.move(metadata.toPath(),ready.toPath(),StandardCopyOption.ATOMIC_MOVE);
+   complete=true;
+   return "Staged in the private website queue. Review and approve it from Website Studio.";
+  }finally{
+   staging.delete();metadata.delete();
+   if(!complete){payload.delete();job.delete();}
+  }
+ }
  static String folder(String n){n=n.toLowerCase(Locale.ROOT);return n.endsWith(".pdf")?"documents":n.endsWith(".txt")?"writings":n.matches(".*\\.(mp4|webm)$")?"videos":n.matches(".*\\.(mp3|wav)$")?"audio":"images";}
- static void publish(HostActivity a){if(a.root()==null||a.busy)return;File[] jobs=dir(a).listFiles();if(jobs==null)return;int ready=0;for(File f:jobs)if(new File(f,"ready.json").isFile())ready++;final int count=ready;new AlertDialog.Builder(a).setTitle("Publish queued files?").setMessage(count+" staged files will become public. Confirm publication rights. Completed jobs are retained as receipts; unfinished jobs can be retried.").setNegativeButton("Cancel",null).setPositiveButton("Publish",(d,w)->{a.busy=true;File root=a.root();new Thread(()->{int done=0;try{for(File j:jobs){File meta=new File(j,"ready.json");if(!meta.isFile())continue;JSONObject o=new JSONObject(new String(Files.readAllBytes(meta.toPath()),java.nio.charset.StandardCharsets.UTF_8));String name=o.getString("name");if(!allowed(name))continue;File dest=new File(root,folder(name));dest.mkdirs();File target=new File(dest,j.getName()+"-"+name);File payload=new File(j,"payload");if(!target.isFile()){File tmp=new File(dest,"."+j.getName()+".tmp");Files.copy(payload.toPath(),tmp.toPath(),StandardCopyOption.REPLACE_EXISTING);Files.move(tmp.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING);}Files.move(meta.toPath(),new File(j,"done.json").toPath(),StandardCopyOption.REPLACE_EXISTING);payload.delete();done++;}final int n=done;a.runOnUiThread(()->{a.busy=false;a.status.setText(n+" queued files published");a.refresh();});}catch(Exception e){a.runOnUiThread(()->{a.busy=false;a.status.setText("Queue paused; retry Publish queue: "+e.getMessage());});}}).start();}).show();}
+ static void publish(HostActivity activity){
+  if(activity.root()==null||activity.busy)return;
+  File[] roots=dir(activity).listFiles();
+  if(roots==null)return;
+  Map<File,String> ready=new LinkedHashMap<>();
+  Arrays.sort(roots,Comparator.comparing(File::getName));
+  for(File job:roots){
+   File metadata=new File(job,"ready.json");
+   if(!metadata.isFile()||metadata.length()>16384)continue;
+   try{
+    JSONObject record=new JSONObject(new String(Files.readAllBytes(metadata.toPath()),java.nio.charset.StandardCharsets.UTF_8));
+    String name=record.getString("name");
+    if(allowed(name))ready.put(job,name);
+   }catch(IOException|JSONException ignored){}
+  }
+  if(ready.isEmpty()){activity.status.setText("No files are staged for publication.");return;}
+  String[] labels=ready.values().stream().map(name->folder(name)+" / "+name).toArray(String[]::new);
+  new AlertDialog.Builder(activity).setTitle("Publish "+ready.size()+" queued files?")
+   .setMessage("Review these paths and confirm publication rights:\n\n"+String.join("\n",labels))
+   .setNegativeButton("Cancel",null).setPositiveButton("Publish",(dialog,button)->publishApproved(activity,ready)).show();
+ }
+
+ private static void publishApproved(HostActivity activity,Map<File,String> jobs){
+  if(activity.busy)return;
+  activity.busy=true;
+  File root=activity.root();
+  new Thread(()->{
+   int done=0;
+   try{
+    if(root==null)throw new IOException("Website root unavailable");
+    for(Map.Entry<File,String> entry:jobs.entrySet()){
+     File job=entry.getKey(), meta=new File(job,"ready.json");
+     if(!meta.isFile())continue;
+     String name=entry.getValue();
+     File destination=new File(root,folder(name)).getCanonicalFile();
+     if(!destination.getPath().startsWith(root.getCanonicalPath()+File.separator))
+      throw new IOException("Invalid publication folder");
+     Files.createDirectories(destination.toPath());
+     File target=new File(destination,job.getName()+"-"+name);
+     File payload=new File(job,"payload");
+     if(!target.isFile()){
+      File staging=File.createTempFile(".publish-",".tmp",destination);
+      try{
+       Files.copy(payload.toPath(),staging.toPath(),StandardCopyOption.REPLACE_EXISTING);
+       Files.move(staging.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE);
+      }finally{staging.delete();}
+     }
+     Files.move(meta.toPath(),new File(job,"done.json").toPath(),StandardCopyOption.REPLACE_EXISTING);
+     payload.delete();done++;
+    }
+    final int published=done;
+    activity.runOnUiThread(()->{
+     activity.busy=false;activity.status.setText(published+" queued files published");activity.refresh();
+    });
+   }catch(Exception e){
+    activity.runOnUiThread(()->{
+     activity.busy=false;activity.status.setText("Queue paused; retry Publish queue: "+e.getMessage());
+    });
+   }
+  },"publish-approved-media").start();
+ }
 }

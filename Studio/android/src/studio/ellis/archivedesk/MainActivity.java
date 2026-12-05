@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
         assets.put("/album-sources.js", "text/javascript");
         assets.put("/takeout.js", "text/javascript");
         assets.put("/intake.js", "text/javascript");
+        assets.put("/media-catalog.js", "text/javascript");
         assets.put("/idle.js", "text/javascript");
         assets.put("/licensing.js", "text/javascript");
         assets.put("/work-order.js", "text/javascript");
@@ -220,13 +221,16 @@ public final class MainActivity extends Activity {
             pendingSelection = callback;
             boolean images = false;
             boolean acceptsGeneric = false;
+            boolean mixedMedia = false;
             for (String type : params.getAcceptTypes()) {
                 if (type != null && (type.contains("ndjson") || type.contains("jsonl")
                     || type.contains("zip") || type.equals(".imag3") || type.equals("application/octet-stream"))) acceptsGeneric = true;
-                if (type != null && type.startsWith("image/")) images = true;
+                if (type != null && type.contains("image/")) images = true;
+                if (type != null && (type.contains("video/")||type.contains("audio/")||type.contains("text/plain")||type.contains("application/pdf"))) mixedMedia = true;
             }
             boolean multiple = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
             if (images) {
+                String fileMime = mixedMedia ? "*/*" : "image/*";
                 new AlertDialog.Builder(MainActivity.this)
                     .setTitle("Choose image source")
                     .setItems(new String[]{"Photos (Google Photos if enabled)", "Files and Drive"}, (dialog, which) -> {
@@ -237,7 +241,7 @@ public final class MainActivity extends Activity {
                             try { startActivityForResult(Intent.createChooser(photos, "Choose album photos"), SELECT); }
                             catch (ActivityNotFoundException ignored) { openFiles("image/*", multiple); }
                         }
-                        else openFiles("image/*", multiple);
+                        else openFiles(fileMime, multiple);
                     })
                     .setOnCancelListener(dialog -> finishSelection(null))
                     .show();
@@ -626,6 +630,22 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)
                 .putExtra(com.xxxink.bridge.HostActivity.PICK_FOR_PUBLICATION, true)));
         }
+        @JavascriptInterface public void reviewCatalogPublication() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, com.xxxink.bridge.HostActivity.class)
+                .putExtra(com.xxxink.bridge.HostActivity.SETUP_ONLY,true)
+                .putExtra(com.xxxink.bridge.HostActivity.REVIEW_PUBLICATION_QUEUE,true)));
+        }
+
+        @JavascriptInterface public String stageCatalogMedia(String hash,String name,String bytes) {
+            try {
+                String result=com.xxxink.bridge.PublishQueue.stageCatalogItem(MainActivity.this,hash,name,bytes);
+                return new org.json.JSONObject().put("staged",true).put("message",result).toString();
+            } catch(Exception error) {
+                try {return new org.json.JSONObject().put("message",String.valueOf(error.getMessage())).toString();}
+                catch(org.json.JSONException invalid) {return "{}";}
+            }
+        }
+
         @JavascriptInterface public boolean publish777Proof(String album,String title,String jpeg){
             try{return new org.json.JSONObject(publish777ProofReceipt(album,title,jpeg)).optBoolean("written");}catch(Exception e){return false;}
         }
@@ -898,7 +918,7 @@ public final class MainActivity extends Activity {
             }, "public-lead-scout").start();
         }
         @JavascriptInterface public void openWorkOrderCamera(String job){
-            if(job==null||(!job.isEmpty()&&!cardId(job)))return;
+            if(job==null||(!job.isEmpty()&&!"catalog".equals(job)&&!cardId(job)))return;
             runOnUiThread(()->{
                 if(captureJob!=null||getSharedPreferences("work-order-capture",MODE_PRIVATE).contains("name"))return;
                 captureJob=job;

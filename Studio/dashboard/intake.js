@@ -2,59 +2,26 @@
 window.ArchiveIntake = (() => {
   const cap = 50;
   const pageSize = 24;
-  let queue = [], running = false, offset = 0, database, imageURLs = [];
+  let queue = [], running = false, offset = 0, imageURLs = [];
   let unsubscribeView;
-  let albumLabel = 'Unassigned', keepOriginals = false, drawnQueue;
-  const progress = new Map(), edits = new WeakMap();
+  let keepOriginals = true, drawnQueue, searchTimer;
+  let albums=[], albumId='', paused=false, queueStatus='', drawing=0, reviewQueue=false;
+  try{
+    keepOriginals=localStorage.getItem('imag3.intake.keep-originals')!=='0';
+    reviewQueue=localStorage.getItem('imag3.intake.review-queue')==='1';
+  }catch{}
+  const filter={search:'',kind:'',source:'',rights:'',sort:'newest',duplicate:false,album:''};
+  const selection=new Set();
   const full = {left:0,top:0,width:100,height:100,scale:1};
-  function fileKey(file){return JSON.stringify([file.name,file.size,file.lastModified]);}
   const clean = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const panel = () => document.querySelector('#photo-intake');
-  function init() {
-    if (!database) database = new Promise((resolve, reject) => {
-      const request = indexedDB.open('archive-launch-desk-media', 2);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        const store = db.objectStoreNames.contains('images') ? request.transaction.objectStore('images')
-          : db.createObjectStore('images', {keyPath:'hash'});
-        if (!store.indexNames.contains('created')) store.createIndex('created','created');
-        if (!store.indexNames.contains('wideEnabled')) store.createIndex('wideEnabled','wideEnabled');
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    }).catch(error => {database = null;throw error;});
-    return database;
-  }
-  async function request(mode, op) {
-    const db = await init();
-    return new Promise((resolve,reject) => {
-      const transaction = db.transaction('images',mode);
-      const call = op(transaction.objectStore('images'));
-      transaction.oncomplete = () => resolve(call.result);
-      transaction.onabort = () => reject(transaction.error);
-      transaction.onerror = () => reject(transaction.error);
-    });
-  }
-  async function page(start) {
-    const db = await init();
-    return new Promise((resolve,reject) => {
-      const rows = [], transaction = db.transaction('images');
-      const cursor = transaction.objectStore('images').index('created').openCursor(null,'prev');
-      let skipped = false;
-      cursor.onsuccess = () => {
-        const item = cursor.result;
-        if (!item || rows.length >= pageSize) {resolve(rows);return;}
-        if(start && !skipped){skipped=true;item.advance(start);return;}
-        const {original, edited, ...display} = item.value;
-        rows.push({...display, hasOriginal:Boolean(original),hasEdit:Boolean(edited)});
-        item.continue();
-      };
-      cursor.onerror = () => reject(cursor.error);
-    });
-  }
+  const catalog = () => window.MediaCatalog;
+  const destination = id => albums.find(album=>String(album.id)===id);
+  const albumOptions = label=>'<option value="">'+label+'</option>'+albums.map(a=>'<option value="'+clean(a.id)+'">'+clean(a.name)+'</option>').join('');
+
   async function openForStudio(hash) {
-    const record=await request('readonly',store=>store.get(hash));
-    const blob=record?.edited||record?.original;
+    const record=await catalog().get(hash);
+    const blob=record?.edited||await catalog().original(hash);
     if (!blob) throw Error('The original or edited file is unavailable.');
     return window.ArchiveStudio.useMedia(blob,record.name);
   }
@@ -63,26 +30,14 @@ window.ArchiveIntake = (() => {
     catch (error) {displayProgress(error.message||'The saved image could not be opened.');}
   }
   async function wideAssets() {
-    const db=await init();
-    return new Promise((resolve,reject)=>{
-      const rows=[], tx=db.transaction('images');
-      const cursor=tx.objectStore('images').index('wideEnabled').openCursor(IDBKeyRange.only(1));
-      cursor.onsuccess=()=>{
-        const item=cursor.result;
-        if(!item){resolve(rows);return;}
-        const {hash,name,album,original,edited,wide}=item.value;
-        if(wide)rows.push({hash,name,album,hasMedia:Boolean(original||edited),...wide});
-        item.continue();
-      };
-      cursor.onerror=()=>reject(cursor.error);
-      tx.onabort=()=>reject(tx.error);
-    });
+    const {records}=await catalog().query({kind:'image',limit:Number.MAX_SAFE_INTEGER,wide:true});
+    return records.map(({hash,name,album,original,linked,edited,wide})=>({hash,name,album,hasMedia:original||linked||edited,...wide}));
   }
   async function wideEdit(hash) {
     const dialog=panel()?.querySelector('[data-photo-wide-dialog]');
     if(!dialog || dialog.open)return;
     try {
-      const record=await request('readonly',store=>store.get(hash));
+      const record=await catalog().get(hash);
       if(!record || !dialog.isConnected)return;
       const form=dialog.querySelector('form');
       form.reset();
@@ -97,14 +52,7 @@ window.ArchiveIntake = (() => {
         try {
           const data=new FormData(form);
           const wide=Object.fromEntries(['subjects','styles','lane','rights','rightsUntil','rightsNotes'].map(k=>[k,String(data.get(k)||'').trim()]));
-          const db=await init();
-          await new Promise((resolve,reject)=>{
-            const tx=db.transaction('images','readwrite'), store=tx.objectStore('images');
-            const get=store.get(hash);
-            get.onsuccess=()=>{if(get.result)store.put({...get.result,wide,wideEnabled:data.has('enabled')?1:0});else tx.abort();};
-            tx.oncomplete=resolve;
-            tx.onabort=()=>reject(tx.error);
-          });
+          await catalog().update(hash,row=>({...row,wide,wideEnabled:data.has('enabled')?1:0}));
           dialog.close();
           await render();
           displayProgress('Wide Net tags saved.');
@@ -116,40 +64,130 @@ window.ArchiveIntake = (() => {
     } catch {displayProgress('Unable to open asset tags.');}
   }
   function clearURLs(){for(const url of imageURLs)URL.revokeObjectURL(url);imageURLs=[];}
-  function displayProgress(message) {
-    const node = panel();
+  function displayProgress(message=queueStatus||queued()) {
+    queueStatus=message;
+    const node=panel();
     if(!node)return;
-    node.querySelector('[data-photo-progress]').textContent = message;
-    node.querySelector('[data-photo-run]').disabled = running || queue.length === 0;
-    node.querySelector('[data-photo-clear]').disabled = running || queue.length === 0;
-    node.querySelector('#photo-pick').disabled = running;
-    node.querySelector('[data-photo-album]').disabled = running;
+    node.querySelector('[data-photo-progress]').textContent=message;
+    node.querySelector('[data-photo-run]').disabled=running||!queue.length;
+    node.querySelector('[data-photo-pause]').disabled=!running||paused;
+    node.querySelector('#photo-pick').disabled=running;
+    node.querySelector('[data-photo-run]').textContent=queue.length?'Import '+queue.length+' '+(queue.length===1?'file':'files'):'Import files';
   }
+
+  function sizeLabel(bytes) {
+    if(bytes<1024)return bytes+' B';
+    if(bytes<1048576)return (bytes/1024).toFixed(1)+' KiB';
+    return (bytes/1048576).toFixed(1)+' MiB';
+  }
+
   async function render() {
-    const node = panel();
-    if (!node){clearURLs();return;}
-    const gallery = node.querySelector('[data-photo-gallery]');
+    const node=panel(), ticket=++drawing;
+    if(!node){clearURLs();return;}
+    const gallery=node.querySelector('[data-photo-gallery]');
     try {
-      const total = await request('readonly', store => store.count());
-      offset = Math.min(offset, Math.max(0,Math.floor((total-1)/pageSize)*pageSize));
-      const records = await page(offset);
-      if (panel()!==node)return;
+      const options={...filter,album:destination(filter.album),start:offset,limit:pageSize};
+      let {records,total}=await catalog().query(options);
+      const end=Math.max(0,Math.floor((total-1)/pageSize)*pageSize);
+      if(ticket!==drawing||panel()!==node)return;
+      if(offset>end){
+        offset=end;
+        ({records,total}=await catalog().query({...options,start:end}));
+      }
+      const previews=await Promise.all(records.map(row=>row.preview?catalog().get(row.hash):null));
+      if(ticket!==drawing||panel()!==node)return;
       clearURLs();
-      node.querySelector('[data-photo-count]').textContent = records.length
-        ? (offset+1)+'–'+(offset+records.length)+' of '+total+' imported'
-        : 'No images imported yet';
-      gallery.innerHTML = records.map(r => {
-        const url = r.thumbnail?URL.createObjectURL(r.thumbnail):'';
+      node.querySelector('[data-photo-count]').textContent=records.length?
+        (offset+1)+'–'+(offset+records.length)+' of '+total+' assets':'No assets match this view';
+      gallery.innerHTML=records.map((row,index)=>{
+        const thumbnail=previews[index]?.thumbnail;
+        const url=thumbnail?URL.createObjectURL(thumbnail):'';
         if(url)imageURLs.push(url);
-        return '<figure class="photo-record">'+(url?'<img src="'+url+'" alt="" loading="lazy">':'<div class="photo-placeholder">Preview unavailable</div>')+
-          '<figcaption><strong>'+clean(r.name)+'</strong><small>'+clean((r.albums||[r.album]).join(' · '))+(r.width?' · '+r.width+' × '+r.height:'')+'</small>'+(r.hasOriginal?'<button class="quiet" type="button" data-photo-original="'+clean(r.hash)+'">Save original</button>':'')+(r.hasEdit?'<button class="quiet" type="button" data-photo-edit-save="'+clean(r.hash)+'">Save edited image</button>':'')+((r.hasOriginal||r.hasEdit)?'<button class="quiet" type="button" data-photo-studio="'+clean(r.hash)+'">Compose in Studio</button>':'')+'<button class="quiet" type="button" data-order-photo="'+clean(r.hash)+'">Use in work order</button><button class="quiet" type="button" data-photo-wide="'+clean(r.hash)+'">'+(r.wideEnabled===1?'Edit Wide Net tags':'Tag for Wide Net')+'</button></figcaption></figure>';
+        const source=row.original?'Original saved':row.linked?'Original in linked ZIP':row.edited?'Edit saved':'Preview only';
+        const notes=[row.albums.join(' · '),sizeLabel(row.size),row.width?row.width+' × '+row.height:'',source,
+          row.imports>1?'Seen '+row.imports+' times':'',row.parentHash?'Edited version':''].filter(Boolean).join(' · ');
+        const action=(attr,label)=>'<button class="quiet" type="button" '+attr+'="'+clean(row.hash)+'">'+label+'</button>';
+        const checkbox='<label class="photo-option"><input type="checkbox" data-photo-select="'+clean(row.hash)+'" '+(selection.has(row.hash)?'checked':'')+'> Select</label>';
+        return '<figure class="photo-record">'+(url?'<img src="'+url+'" alt="" loading="lazy">':'<div class="photo-placeholder">'+clean(row.kind==='image'?'Image':row.kind)+'</div>')+
+          '<figcaption><strong>'+clean(row.name)+'</strong><small>'+clean(notes)+'</small>'+checkbox+action('data-photo-inspect','Inspect')+
+          ((row.original||row.linked)?action('data-photo-original','Save original'):'')+
+          (row.edited?action('data-photo-edit-save','Save edit'):'')+
+          (row.kind==='image'&&(row.original||row.edited||row.linked)?action('data-photo-studio','Compose in Studio'):'')+
+          (row.kind==='image'&&row.preview?action('data-order-photo','Use in work order'):'')+
+          (window.ArchiveNative?.stageCatalogMedia&&row.original&&row.size<=32*1024*1024&&/\.(pdf|txt|mp4|webm|mp3|wav)$/i.test(row.name)?
+            action('data-photo-stage','Stage for website'):'')+
+          action('data-photo-wide',row.wideEnabled===1?'Edit tags and rights':'Tag and set rights')+'</figcaption></figure>';
       }).join('');
-      node.querySelector('[data-photo-previous]').disabled = offset===0;
-      node.querySelector('[data-photo-next]').disabled = offset+pageSize>=total;
-    } catch {
-      if(panel()===node)gallery.textContent='Local image storage could not be opened in this browser.';
-    }
+      node.querySelector('[data-photo-previous]').disabled=offset===0;
+      node.querySelector('[data-photo-next]').disabled=offset+pageSize>=total;
+      node.querySelector('[data-photo-curate]').disabled=!destination(filter.album);
+      showSelection();
+    }catch(error){if(panel()===node)gallery.textContent=error.message||'The media catalog could not be opened.';}
   }
+  function showSelection() {
+    const node=panel()?.querySelector('[data-catalog-selection]');
+    if(!node)return;
+    node.hidden=!selection.size;
+    node.querySelector('span').textContent=selection.size+' selected';
+    node.querySelector('[data-catalog-add]').disabled=!destination(node.querySelector('select').value);
+  }
+
+  async function stageForWebsite(hash,button) {
+    const asset=await catalog().metadata(hash);
+    if(!asset||!window.ArchiveNative?.stageCatalogMedia)return;
+    await catalog().assertRights(asset);
+    const blob=await catalog().original(hash);
+    if(!blob||blob.size>32*1024*1024)throw Error('The website queue requires a saved original up to 32 MiB.');
+    button.disabled=true;
+    try{
+      const bytes=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result).split(',',2)[1]);
+        reader.onerror=()=>reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      const result=JSON.parse(window.ArchiveNative.stageCatalogMedia(hash,asset.name,bytes));
+      if(!result.staged)throw Error(result.message||'Website staging failed.');
+      displayProgress(result.message);
+      const review=panel()?.querySelector('[data-photo-review-website]');
+      if(review)review.hidden=false;
+    }finally{button.disabled=false;}
+  }
+
+  async function inspect(hash) {
+    const dialog=panel()?.querySelector('[data-catalog-asset]');
+    const asset=await catalog().get(hash);
+    if(!dialog?.isConnected||!asset)return;
+    const kind=asset.kind||catalog().identify(asset.name,asset.type)?.[0];
+    dialog.querySelector('h2').textContent=asset.name;
+    dialog.querySelector('[data-catalog-asset-info]').textContent=[kind,sizeLabel(asset.size||0),
+      asset.width?asset.width+' × '+asset.height:'',(asset.albums||[asset.album]).join(', ')].filter(Boolean).join(' · ');
+    const display=dialog.querySelector('[data-catalog-asset-preview]');
+    display.replaceChildren();
+    let url='';
+    if(kind==='image'&&asset.thumbnail){
+      const image=document.createElement('img');
+      url=URL.createObjectURL(asset.thumbnail);image.src=url;image.alt=asset.name;display.append(image);
+    }else if(kind==='video'||kind==='audio'){
+      const file=await catalog().original(hash);
+      if(file){
+        const media=document.createElement(kind);
+        url=URL.createObjectURL(file);media.src=url;media.controls=true;media.preload='metadata';display.append(media);
+      }
+    }else if(kind==='text'){
+      const file=await catalog().original(hash);
+      if(file){
+        const text=document.createElement('pre');text.textContent=await file.slice(0,32768).text();
+        if(file.size>32768)text.textContent+='\n…';
+        display.append(text);
+      }
+    }
+    if(!display.childNodes.length)display.textContent=kind==='document'?'Save the PDF from the catalog to open it.':'Preview unavailable.';
+    if(!dialog.isConnected){if(url)URL.revokeObjectURL(url);return;}
+    dialog.addEventListener('close',()=>{display.replaceChildren();if(url)URL.revokeObjectURL(url);},{once:true});
+    dialog.showModal();
+  }
+
   async function preview(file) {
     let image, sourceURL;
     try {
@@ -185,18 +223,22 @@ window.ArchiveIntake = (() => {
     return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
   }
   function queued() {
-    return queue.length ? Math.min(queue.length,cap)+' selected in this batch · '+queue.length+' waiting.' : 'Choose images from your device or an enabled provider.';
+    return queue.length?queue.length+' files in the import queue.':'Choose files from your device or a connected provider.';
   }
   function renderQueue() {
     const node = panel();
     if(!node)return;
     const list = node.querySelector('[data-photo-queue]');
-    const first = queue.slice(0,cap);
-    list.innerHTML = first.map((file,index) => '<li><span>'+clean(file.name)+'</span><button class="quiet" type="button" data-photo-edit="'+index+'">'+(edits.has(file)?'Adjust edits':'Crop / upscale')+'</button></li>').join('');
-    drawnQueue = first;
+    const first=queue.slice(0,cap);
+    list.innerHTML=first.map((job,index)=>'<li><span>'+clean(job.file.name)+(job.error?' · '+clean(job.error):'')+'</span>'+
+      (catalog().identify(job.file.name,job.file.type)?.[0]==='image'&&!running?'<button class="quiet" type="button" data-photo-edit="'+index+'">'+(job.edit?'Adjust edits':'Crop / upscale')+'</button>':'')+
+      (!running?'<button class="quiet" type="button" data-photo-remove="'+index+'">Remove</button>':'')+'</li>').join('');
+    if(queue.length>cap)list.insertAdjacentHTML('beforeend','<li>Showing the first '+cap+' files of '+queue.length+'.</li>');
+    node.querySelector('[data-photo-queue-box]').hidden=!queue.length;
+    drawnQueue=first;
   }
   function editImage(index) {
-    const file = drawnQueue?.[index];
+    const job=drawnQueue?.[index], file=job?.file;
     const dialog = panel()?.querySelector('[data-photo-dialog]');
     if (!file || !dialog || typeof dialog.showModal !== 'function') return;
     const form = dialog.querySelector('form');
@@ -217,18 +259,21 @@ window.ArchiveIntake = (() => {
       return {left,top,width,height,scale:form.elements.upscale.checked?4:1};
     }
     form.oninput = sync;
-    form.onsubmit = event => {
+    form.onsubmit = async event => {
       event.preventDefault();
       event.stopPropagation();
-      const values = sync();
-      if (Object.keys(full).every(key => full[key] === values[key])) edits.delete(file);
-      else edits.set(file,values);
-      dialog.close(); renderQueue();
+      const values=sync();
+      const edit=Object.keys(full).every(key=>full[key]===values[key])?null:values;
+      try{
+        await catalog().saveJob({...job,edit,error:''});
+        await loadQueue();
+        dialog.close();
+      }catch(error){displayProgress(error.message);}
     };
     dialog.querySelector('[data-crop-reset]').onclick = () => fill(full);
     dialog.querySelector('[data-crop-close]').onclick = () => dialog.close();
     dialog.addEventListener('close',() => { image.removeAttribute('src');URL.revokeObjectURL(url); },{once:true});
-    fill(edits.get(file) ?? full);
+    fill(job.edit || full);
     dialog.showModal();
   }
   async function applyEdit(file, edit) {
@@ -248,130 +293,233 @@ window.ArchiveIntake = (() => {
       return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Image export failed.')),'image/webp',.92));
     } finally {image.close();}
   }
-  async function run() {
-    const node=panel();
-    if(!node||running||!queue.length)return;
-    const album=albumLabel, keep=keepOriginals;
-    const batch=queue.splice(0,cap);
-    const retry=[];
-    const seen=progress.get(album) ?? new Set();
-    progress.set(album,seen);
-    running=true;
+  async function loadQueue() {
+    queue=await catalog().queue();
     renderQueue();
-    let added=0,duplicates=0,failed=0,withoutPreview=0;
-    displayProgress('Importing '+batch.length+' files…');
-    for (const [i,file] of batch.entries()) {
-      try {
-        const originalHash=await fingerprint(file);
-        const edit=edits.get(file);
-        const hash=edit?originalHash+':'+JSON.stringify(edit):originalHash;
-        if(await request('readonly',store=>store.getKey(hash)))duplicates++;
-        else{
-          const edited=edit?await applyEdit(file,edit):null;
-          let image={};
-          try{image=await preview(edited ?? file);}catch{withoutPreview++;}
-          const record={hash,created:Date.now(),name:file.name,album,size:file.size,type:file.type,...image};
-          if(keep)record.original=file;
-          if(edited)record.edited=edited;
-          await request('readwrite',store=>store.add(record));
-          added++;
-        }
-        seen.add(fileKey(file));
-      } catch {failed++;retry.push(file);}
-      if((i+1)%10===0)displayProgress('Processed '+(i+1)+' of '+batch.length+'…');
-    }
-    queue.unshift(...retry);
-    running=false;offset=0;
-    renderQueue();
-    displayProgress(added+' imported · '+duplicates+' exact duplicates · '+failed+' failed'+(withoutPreview?' · '+withoutPreview+' previews unavailable':'')+'. '+queue.length+' left in queue.'+(failed?' For failed edits, reset the crop or switch off 4× and retry.':''));
-    await render();
   }
-  function mount(albums) {
+
+  async function run() {
+    if(running||!queue.length)return;
+    running=true;paused=false;
+    let added=0,duplicates=0,failed=0,withoutPreview=0;
+    const process=async()=>{
+      const jobs=await catalog().queue();
+      for(const [i,job] of jobs.entries()){
+        if(paused)break;
+        displayProgress('Importing '+(i+1)+' of '+jobs.length+' · '+job.file.name);
+        try{
+          const edited=job.edit?await applyEdit(job.file,job.edit):null;
+          const item=await catalog().ingest(job.file,{album:job.album,keep:job.keep,preview,edited,
+            edit:job.edit,job:job.id});
+          if(item.duplicate)duplicates++;else added++;
+          if(item.kind==='image'&&!item.preview)withoutPreview++;
+        }catch(error){
+          failed++;
+          if(error.name==='QuotaExceededError'){
+            paused=true;
+            displayProgress('Storage is full. Free space and resume the saved queue.');
+            break;
+          }
+          await catalog().saveJob({...job,error:error.message||'Could not read this file.'});
+        }
+      }
+    };
+    try{
+      renderQueue();
+      if(navigator.locks?.request)await navigator.locks.request('imag3-catalog-imports',process);
+      else await process();
+      queueStatus=(paused?'Paused · ':'')+added+' added · '+duplicates+' exact matches · '+failed+' failed'+
+        (withoutPreview?' · '+withoutPreview+' without image previews':'')+'.';
+      if(failed)queueStatus+=' Open the queue to review failures, then retry.';
+    }catch(error){queueStatus=error.message||'Import interrupted. Your queue is saved.';}
+    finally{
+      running=false;offset=0;
+      try{await loadQueue();}catch(error){queueStatus=error.message;}
+      displayProgress();void render();
+    }
+  }
+
+  function mount(items) {
+    albums=items;
     const node=panel();
     if(!node){clearURLs();return;}
-    node.querySelector('[data-photo-album]').innerHTML='<option>Unassigned</option>'+albums.map(a=>'<option>'+clean(a.name)+'</option>').join('');
-    node.querySelector('[data-photo-album]').value=albumLabel;
+    node.querySelector('[data-photo-album]').innerHTML=albumOptions('Unassigned');
+    node.querySelector('[data-photo-album]').value=albumId;
     node.querySelector('[data-photo-originals]').checked=keepOriginals;
-    displayProgress(running?'Import is running…':queued());renderQueue();render();
+    node.querySelector('[data-photo-review-queue]').checked=reviewQueue;
+    node.querySelector('[data-catalog-filter=album]').innerHTML=albumOptions('All albums');
+    node.querySelector('[data-catalog-target]').innerHTML=albumOptions('Choose album');
+    for(const input of node.querySelectorAll('[data-catalog-filter]')){
+      if(input.type==='checkbox')input.checked=filter[input.dataset.catalogFilter];
+      else input.value=filter[input.dataset.catalogFilter];
+    }
+    displayProgress(running?'Import is running…':queueStatus||queued());
+    loadQueue().then(()=>displayProgress()).catch(error=>displayProgress(error.message));
+    void render();
   }
-  async function saveOriginal(hash, edited=false){
+
+  function targetAlbum(id) {
+    albumId=String(id);
+    const picker=panel()?.querySelector('[data-photo-album]');
+    if(picker)picker.value=albumId;
+  }
+
+  function browseAlbum(id) {
+    filter.album=String(id);filter.kind='';filter.search='';filter.source='';filter.rights='';filter.duplicate=false;offset=0;
+    const node=panel();
+    if(node){
+      for(const input of node.querySelectorAll('[data-catalog-filter]')){
+        if(input.type==='checkbox')input.checked=false;
+        else input.value=filter[input.dataset.catalogFilter];
+      }
+      void render();
+      node.querySelector('[data-photo-count]').scrollIntoView({block:'start'});
+    }
+  }
+
+  async function saveOriginal(hash,edited=false){
     try {
-      const record=await request('readonly',store=>store.get(hash));
-      const blob=edited?record?.edited:record?.original;
-      if(blob)window.archiveDownload(edited?record.name.replace(/\.[^.]+$/,'')+(blob.type==='image/webp'?'.webp':'.png'):record.name,blob,blob.type||'application/octet-stream');
-    } catch {displayProgress('The original file could not be opened.');}
+      const record=await catalog().get(hash);
+      const blob=edited?record?.edited:await catalog().original(hash);
+      if(!blob)throw Error('Relink the source or import a full original.');
+      window.archiveDownload(edited?record.name.replace(/\.[^.]+$/,'')+(blob.type==='image/webp'?'.webp':'.png'):record.name,
+        blob,blob.type||record.type||'application/octet-stream');
+    }catch(error){displayProgress(error.message);}
   }
+
   function bind(root) {
     if(unsubscribeView)return;
-    root.addEventListener('change',event=>{
-      if(event.target.matches('[data-photo-album]')){albumLabel=event.target.value;return;}
-      if(event.target.matches('[data-photo-originals]')){keepOriginals=event.target.checked;return;}
-      if(event.target.id!=='photo-pick')return;
-      const seen=new Set([...(progress.get(albumLabel)??[]),...queue.map(fileKey)]);
-      for(const file of event.target.files){
-        const key=fileKey(file);
-        if(!seen.has(key)){seen.add(key);queue.push(file);}
-      }
-      event.target.value='';renderQueue();displayProgress(queued());
+    catalog().subscribe(()=>{if(panel()&&!running)void render();});
+    root.addEventListener('input',event=>{
+      if(event.target.dataset.catalogFilter!=='search')return;
+      clearTimeout(searchTimer);
+      filter.search=event.target.value;offset=0;
+      searchTimer=setTimeout(render,120);
     });
-    root.addEventListener('click',event=>{
-      const cancel=event.target.closest('[data-photo-wide-cancel]');
-      if(cancel)cancel.closest('dialog').close();
-      if(event.target.closest('[data-publish-777]')){window.ArchiveNative?.publish777Media();return;}
-      const tag=event.target.closest('[data-photo-wide]');
-      if(tag)void wideEdit(tag.dataset.photoWide);
-      const attach=event.target.closest('[data-order-photo]');
-      if(attach)window.WorkOrder.chooseAsset(attach.dataset.orderPhoto).catch(error=>displayProgress(error.message));
-      const compose=event.target.closest('[data-photo-studio]');
-      if(compose)void composePhoto(compose.dataset.photoStudio);
-      const original=event.target.closest('[data-photo-original]');
-      if(original)void saveOriginal(original.dataset.photoOriginal);
-      const edited=event.target.closest('[data-photo-edit-save]');
-      if(edited)void saveOriginal(edited.dataset.photoEditSave,true);
-      const editor=event.target.closest('[data-photo-edit]');
-      if(editor)editImage(Number(editor.dataset.photoEdit));
-      if(event.target.closest('[data-photo-run]'))void run();
-      if(event.target.closest('[data-photo-clear]')){queue=[];renderQueue();displayProgress(queued());}
-      if(event.target.closest('[data-photo-previous]')){offset=Math.max(0,offset-pageSize);void render();}
-      if(event.target.closest('[data-photo-next]')){offset+=pageSize;void render();}
+    root.addEventListener('change',async event=>{
+      const input=event.target;
+      if(input.matches('[data-photo-album]')){albumId=input.value;return;}
+      if(input.matches('[data-photo-originals]')){
+        keepOriginals=input.checked;
+        try{localStorage.setItem('imag3.intake.keep-originals',keepOriginals?'1':'0');}catch{}
+        return;
+      }
+      if(input.matches('[data-photo-review-queue]')){
+        reviewQueue=input.checked;
+        try{localStorage.setItem('imag3.intake.review-queue',reviewQueue?'1':'0');}catch{}
+        return;
+      }
+      if(input.hasAttribute('data-photo-select')){
+        if(input.checked&&selection.size>=500){input.checked=false;displayProgress('Select up to 500 assets for a single album update.');}
+        if(input.checked)selection.add(input.dataset.photoSelect);else selection.delete(input.dataset.photoSelect);
+        showSelection();return;
+      }
+      if(input.hasAttribute('data-catalog-target')){showSelection();return;}
+      const key=input.dataset.catalogFilter;
+      if(key){
+        filter[key]=input.type==='checkbox'?input.checked:input.value;
+        offset=0;void render();
+        return;
+      }
+      if(input.id!=='photo-pick'||!input.files.length)return;
+      const files=[...input.files];input.value='';
+      try {
+        if(!await catalog().enqueue(files,destination(albumId),keepOriginals))throw Error('The saved queue holds up to 500 files and 512 MiB. Import or remove items first.');
+        if(albumId){
+          filter.album=albumId;offset=0;
+          const picker=panel()?.querySelector('[data-catalog-filter=album]');
+          if(picker)picker.value=albumId;
+        }
+        await loadQueue();
+        const queueBox=panel()?.querySelector('[data-photo-queue-box]');
+        if(queueBox)queueBox.open=reviewQueue;
+        displayProgress(queued());
+        if(!reviewQueue)await run();
+      }catch(error){displayProgress(error.message);}
+    });
+    root.addEventListener('click',async event=>{
+      const button=event.target.closest('button');
+      if(!button)return;
+      try{
+        if(button.hasAttribute('data-photo-wide-cancel'))button.closest('dialog').close();
+        else if(button.hasAttribute('data-photo-review-website'))window.ArchiveNative.reviewCatalogPublication();
+        else if(button.hasAttribute('data-photo-stage'))await stageForWebsite(button.dataset.photoStage,button);
+        else if(button.hasAttribute('data-photo-inspect'))await inspect(button.dataset.photoInspect);
+        else if(button.hasAttribute('data-catalog-close'))button.closest('dialog').close();
+        else if(button.hasAttribute('data-catalog-add')){
+          const album=destination(panel().querySelector('[data-catalog-target]').value);
+          if(!album||!selection.size)return;
+          const count=selection.size;
+          await catalog().addToAlbum([...selection],album);
+          selection.clear();showSelection();
+          displayProgress(count+' assets added to '+album.name+'.');void render();
+        }else if(button.hasAttribute('data-catalog-clear')){selection.clear();showSelection();void render();}
+        else if(button.hasAttribute('data-catalog-show-archives')||button.hasAttribute('data-catalog-show-albums')){
+          const detail=root.querySelector(button.hasAttribute('data-catalog-show-archives')?'[data-catalog-archives]':'[data-catalog-albums]');
+          detail.open=true;detail.scrollIntoView({block:'start'});
+        }
+        else if(button.hasAttribute('data-photo-wide'))await wideEdit(button.dataset.photoWide);
+        else if(button.hasAttribute('data-order-photo'))await window.WorkOrder.chooseAsset(button.dataset.orderPhoto);
+        else if(button.hasAttribute('data-photo-studio'))await composePhoto(button.dataset.photoStudio);
+        else if(button.hasAttribute('data-photo-original'))await saveOriginal(button.dataset.photoOriginal);
+        else if(button.hasAttribute('data-photo-edit-save'))await saveOriginal(button.dataset.photoEditSave,true);
+        else if(button.hasAttribute('data-photo-edit'))editImage(Number(button.dataset.photoEdit));
+        else if(button.hasAttribute('data-photo-run'))await run();
+        else if(button.hasAttribute('data-photo-pause')){paused=true;displayProgress('Pausing after the current file…');}
+        else if(button.hasAttribute('data-photo-remove')&&!running){
+          const job=drawnQueue?.[Number(button.dataset.photoRemove)];
+          if(job)await catalog().removeJob(job.id);
+          await loadQueue();displayProgress(queued());
+        }else if(button.hasAttribute('data-photo-capture')){
+          localStorage.setItem('imag3.catalog-camera-album',albumId);
+          window.WorkOrder.capture('catalog');
+        }else if(button.hasAttribute('data-photo-curate')){
+          const shell=root.querySelector('[data-curation="'+CSS.escape(filter.album)+'"]');
+          if(shell){
+            shell.closest('[data-catalog-albums]').open=true;
+            shell.open=true;shell.scrollIntoView({block:'start'});
+          }
+        }else if(button.hasAttribute('data-photo-previous')){offset=Math.max(0,offset-pageSize);void render();}
+        else if(button.hasAttribute('data-photo-next')){offset+=pageSize;void render();}
+      }catch(error){displayProgress(error.message);}
     });
     unsubscribeView=true;
   }
-  async function saveCurated(file, name, album, info) {
-    const hash = await fingerprint(file);
-    const db = await init();
-    return new Promise((resolve,reject)=>{
-      const tx = db.transaction('images','readwrite');
-      const store = tx.objectStore('images'), read = store.get(hash);
-      read.onsuccess=()=>{
-        const row=read.result || {hash,created:Date.now(),name,album,size:file.size,type:file.type};
-        row.albums=[...new Set([...(row.albums||[row.album]),album])];
-        row.original=row.original||file;
-        row.thumbnail=row.thumbnail||info.thumbnail;
-        row.width=info.width;row.height=info.height;
-        store.put(row);
-      };
-      tx.oncomplete=()=>resolve(hash);
-      tx.onabort=()=>reject(tx.error||Error('Could not save to the gallery.'));
-    });
+
+  async function saveCurated(file,name,album,info){
+    return (await catalog().ingest(file,{name,album,info,preview,keep:true})).hash;
   }
-  async function savedOriginal(hash){
-    return (await request('readonly',store=>store.get(hash)))?.original;
+
+  async function importCapture(file,name){
+    const id=localStorage.getItem('imag3.catalog-camera-album')||'';
+    await saveCurated(file,name,destination(id)||'Camera');
+    localStorage.removeItem('imag3.catalog-camera-album');
+    browseAlbum(id);
+    displayProgress('Capture added to the media catalog.');
   }
-  return {getAsset:hash=>request('readonly',store=>store.get(hash)),saveCurated,savedOriginal,preview,mount,bind,wideAssets,openForStudio,markup: `
+
+  return {getAsset:hash=>catalog().get(hash),savedOriginal:hash=>catalog().original(hash),saveCurated,preview,mount,bind,
+    wideAssets,openForStudio,importCapture,browseAlbum,targetAlbum,markup: `
     <section class="card photo-intake" id="photo-intake">
-      <div class="spread"><div><p class="kicker">Image catalog</p><h2>Import photos</h2></div><span class="badge">50 per batch</span></div>
-      <p>Choose the images you want to catalog. Imports are private to this browser or Android app. A thumbnail and file details are saved for each unique image.</p>
+      <h2>Add media</h2>
       <div class="photo-controls">
-        <label class="field">Choose images<input id="photo-pick" type="file" accept="image/*" multiple></label>
-        <label class="field">Label this batch<select data-photo-album></select></label>
+        <label class="field">Files or photos<input id="photo-pick" type="file" accept="image/*,video/*,audio/*,application/pdf,text/plain,.heic,.flac,.md,.csv" multiple></label>
+        <label class="field">Import into album<select data-photo-album></select></label>
       </div>
-      <label class="photo-option"><input type="checkbox" data-photo-originals> Keep original files here too</label>
-      <p class="small">Keeping originals uses more storage. Keep a separate copy of important files. Different crops and edits are preserved.</p>
-      <div class="row"><button class="primary" type="button" data-photo-run>Import next batch</button><button class="quiet" type="button" data-photo-clear>Clear pending selection</button></div>
+      <div class="row">
+        ${window.ArchiveNative?.openWorkOrderCamera?'<button class="quiet" type="button" data-photo-capture>Capture into catalog</button>':''}
+        <button class="quiet" type="button" data-catalog-show-archives>ZIPs and Google Photos</button>
+        <button class="quiet" type="button" data-catalog-show-albums>Manage albums</button>
+      </div>
+      <details><summary>Import settings</summary>
+        <label class="photo-option"><input type="checkbox" data-photo-originals checked> Keep full photo originals</label>
+        <label class="photo-option"><input type="checkbox" data-photo-review-queue> Review the queue before importing</label>
+        <p class="small">Preview-only imports are useful for quick curation. Reimport an original later to use it in production.</p>
+      </details>
+      <div class="row"><button class="primary" type="button" data-photo-run>Import files</button><button class="quiet" type="button" data-photo-pause disabled>Pause</button></div>
       <p class="small photo-status" role="status" data-photo-progress></p>
-      ${typeof window.ArchiveNative?.publish777Media === 'function' ? '<button class="quiet" type="button" data-publish-777>Publish media to XXX!NK</button>' : ''}
-      <ul class="intake-queue" data-photo-queue></ul>
+      ${window.ArchiveNative?.reviewCatalogPublication?'<button type="button" class="quiet" data-photo-review-website hidden>Review website queue</button>':''}
+      <details data-photo-queue-box hidden><summary>Import queue and edits</summary><ul class="intake-queue" data-photo-queue></ul></details>
       <dialog class="intake-editor" data-photo-dialog aria-label="Crop and upscale">
         <h2>Crop and upscale</h2><div class="intake-stage"><img alt="Crop preview"><div data-crop-outline></div></div>
         <form class="formgrid"><div class="intake-crop-fields">
@@ -382,8 +530,27 @@ window.ArchiveIntake = (() => {
         </div><label class="photo-option"><input name="upscale" type="checkbox"> Resize to 4× width and height</label>
         <div class="row"><button class="primary" type="submit">Use edits</button><button class="quiet" type="button" data-crop-reset>Reset</button><button class="quiet" type="button" data-crop-close>Cancel</button></div></form>
       </dialog>
-      <div class="spread"><h3 data-photo-count>Loading catalog…</h3><div class="row"><button class="quiet" data-photo-previous>Previous</button><button class="quiet" data-photo-next>Next</button></div></div>
+      <h2>Media catalog</h2>
+      <div class="photo-controls catalog-filters">
+        <label class="field">Search names and tags<input type="search" data-catalog-filter="search"></label>
+        <label class="field">Album<select data-catalog-filter="album"></select></label>
+        <label class="field">Media type<select data-catalog-filter="kind"><option value="">All types</option><option value="image">Images</option><option value="video">Video</option><option value="audio">Audio</option><option value="document">PDFs</option><option value="text">Text</option></select></label>
+        <label class="field">Originals<select data-catalog-filter="source"><option value="">All assets</option><option value="ready">Saved or linked original</option><option value="preview">Preview or edit only</option></select></label>
+        <label class="field">Usage rights<select data-catalog-filter="rights"><option value="">Any status</option><option value="cleared">Cleared for pitches</option><option value="review">Review needed</option><option value="restricted">Restricted</option></select></label>
+        <label class="field">Sort<select data-catalog-filter="sort"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name</option><option value="largest">Largest</option></select></label>
+        <label class="photo-option"><input type="checkbox" data-catalog-filter="duplicate"> Exact matches only</label>
+      </div>
+      <div class="spread"><h3 data-photo-count>Loading catalog…</h3><div class="row"><button class="quiet" type="button" data-photo-curate disabled>Curate selected album</button><button class="quiet" type="button" data-photo-previous>Previous</button><button class="quiet" type="button" data-photo-next>Next</button></div></div>
+      <div class="row" data-catalog-selection hidden>
+        <span role="status"></span><label class="field">Album<select data-catalog-target></select></label>
+        <button type="button" class="primary" data-catalog-add>Add selected to album</button>
+        <button type="button" class="quiet" data-catalog-clear>Clear selection</button>
+      </div>
       <div class="photo-grid" data-photo-gallery></div>
+      <dialog data-catalog-asset aria-label="Inspect media">
+        <div class="spread"><h2></h2><button type="button" data-catalog-close>Close</button></div>
+        <p class="small" data-catalog-asset-info></p><div data-catalog-asset-preview></div>
+      </dialog>
       <dialog data-photo-wide-dialog aria-label="Wide Net asset metadata"><h3>Wide Net asset metadata</h3>
         <form class="formgrid">
           <label class="wide"><input type="checkbox" name="enabled"> Include this image in Wide Net matching</label>

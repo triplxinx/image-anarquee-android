@@ -84,8 +84,8 @@ window.WorkOrder = (() => {
 
   async function importAsset(id, blob, filename) {
     if (!blob?.size || blob.size > sizeLimit) throw Error('Choose an image up to 40 MiB.');
-    const info = await window.ArchiveIntake.preview(blob);
-    const hash = await window.ArchiveIntake.saveCurated(blob,filename,'Work orders',info);
+    if(window.MediaCatalog.identify(filename,blob.type)?.[0]!=='image')throw Error('Choose an image for this package.');
+    const hash = await window.ArchiveIntake.saveCurated(blob,filename,'Work orders');
     attach(id,hash);
   }
 
@@ -99,7 +99,7 @@ window.WorkOrder = (() => {
     label.textContent = asset.name;
     form.reset();
     form.elements.variant.options[1].disabled = !asset.edited;
-    form.elements.variant.options[0].textContent = asset.original?'Original':'Catalog thumbnail only';
+    form.elements.variant.options[0].textContent = asset.original||asset.sources?.length?'Original':'Catalog thumbnail only';
     form.elements.job.options[0].disabled = !current;
     form.elements.job.options[0].textContent = current ? current.name : 'No active work order';
     form.elements.job.value = current ? 'current' : 'new';
@@ -114,7 +114,12 @@ window.WorkOrder = (() => {
         if (form.elements.variant.value === 'edited') {
           if (!asset.edited) throw Error('The edited file is unavailable.');
           await importAsset(id,asset.edited,'Edit · '+asset.name);
-        } else attach(id,hash);
+        }else if(/^[a-f0-9]{64}$/.test(hash))attach(id,hash);
+        else{
+          const original=await ArchiveIntake.savedOriginal(hash);
+          if(!original)throw Error('Reimport the original for this older preview.');
+          await importAsset(id,original,asset.name);
+        }
         dialog.close();
         window.ArchiveWorkdesk.focus(id);
       } catch (error) {status.textContent = error.message;}
@@ -140,8 +145,14 @@ window.WorkOrder = (() => {
     try {
       const response = await fetch('./card-image/'+encodeURIComponent(item.name));
       if (!response.ok) throw Error('The captured photo is unavailable.');
+      const blob=await response.blob(), name='Capture '+item.name;
+      if(item.job==='catalog'){
+        await ArchiveIntake.importCapture(blob,name);
+        bridge.finishWorkOrderCapture(item.name);
+        return;
+      }
       const id = window.ArchiveWorkdesk.get(item.job)?.id || create('Camera capture');
-      await importAsset(id,await response.blob(),'Capture '+item.name);
+      await importAsset(id,blob,name);
       bridge.finishWorkOrderCapture(item.name);
       window.ArchiveWorkdesk.focus(id);
     } catch (error) {
@@ -202,12 +213,11 @@ window.WorkOrder = (() => {
     let originalBytes = 0;
     for (const hash of selected) {
       const asset = await window.ArchiveIntake.getAsset(hash);
+      if(asset&&!asset.original&&asset.sources?.length)asset.original=await ArchiveIntake.savedOriginal(hash);
       if (!asset?.original || !asset.thumbnail) throw Error('An original is missing. Import the original for '+(asset?.name||hash.slice(0,8))+'.');
       originalBytes += asset.original.size;
       if (originalBytes > sizeLimit) throw Error('The selected originals exceed the 40 MiB mobile build budget. Use a smaller set.');
-      if (asset.wide?.rights === 'restricted' || (asset.wide?.rightsUntil && asset.wide.rightsUntil < new Date().toISOString().slice(0,10))) {
-        throw Error('Check the recorded rights for '+asset.name+'.');
-      }
+      await window.MediaCatalog.assertRights(asset);
       assets.push(asset);
     }
     const picks = assets.map(row => ({chosen:true,row:{...row,key:row.hash,saved:row.hash}}));
@@ -336,7 +346,7 @@ window.WorkOrder = (() => {
         q('[data-order-assets]').innerHTML = selection.map((hash,index) => {
           const asset = assets[index];
           return `<li draggable="true" data-order-hash="${hash}">
-            <strong>${esc(asset?.name || 'Missing image')}</strong><small>${asset?.original?asset.width+' × '+asset.height:'Original required'}</small>
+            <strong>${esc(asset?.name || 'Missing image')}</strong><small>${(asset?.original||asset?.sources?.length)?asset.width+' × '+asset.height:'Original required'}</small>
             <div class="row"><button type="button" data-order-move="-1" aria-label="Move image earlier" ${index===0?'disabled':''}>↑</button>
             <button type="button" data-order-move="1" aria-label="Move image later" ${index===selection.length-1?'disabled':''}>↓</button>
             <button type="button" data-order-remove>Remove</button></div></li>`;
@@ -433,6 +443,9 @@ window.WorkOrder = (() => {
           report('Package approved. Choose an export or prepare a private preview.');
         }
         if (action === 'export' && approved) await exportPackage(id,approved.version,approved.production.file);
+        if((action==='pitch'||action==='site')&&matching(approved,get())){
+          for(const hash of hashes(get()))await MediaCatalog.assertRights(await MediaCatalog.metadata(hash));
+        }
         if (action === 'pitch' && matching(approved,get())) {
           const brief = window.ArchiveWorkdesk.pitchHandoff(id);
           const result = window.ArchiveLicensing.launch(brief,(await dataURL(approved.preview.cover)).split(',',2)[1]);

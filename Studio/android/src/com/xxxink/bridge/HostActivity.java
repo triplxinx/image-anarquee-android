@@ -11,6 +11,7 @@ import java.util.zip.*;
 public class HostActivity extends Activity {
  public static final String SETUP_ONLY = "com.xxxink.bridge.SETUP_ONLY";
  boolean setupOnly(){return getIntent().getBooleanExtra(SETUP_ONLY,false);}
+ public static final String REVIEW_PUBLICATION_QUEUE = "com.xxxink.bridge.REVIEW_PUBLICATION_QUEUE";
  public static final String PICK_FOR_PUBLICATION = "com.xxxink.bridge.PICK_FOR_PUBLICATION";
  private static final int TERMUX_PERMISSION_REQUEST = 77;
  private String pendingTunnelCommand;
@@ -33,6 +34,7 @@ public class HostActivity extends Activity {
  else if(root()!=null){if(HostService.running)refresh();else status.setText("Local website files ready. Use Start to preview them.");}
  if(b==null){
   handleShare(getIntent());
+  if(getIntent().getBooleanExtra(REVIEW_PUBLICATION_QUEUE,false))PublishQueue.publish(this);
   if(getIntent().getBooleanExtra(PICK_FOR_PUBLICATION,false)){
    getIntent().removeExtra(PICK_FOR_PUBLICATION);
    uploadFolder=null;
