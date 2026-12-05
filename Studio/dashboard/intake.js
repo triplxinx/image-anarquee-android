@@ -64,11 +64,91 @@ window.ArchiveIntake = (() => {
     } catch {displayProgress('Unable to open asset tags.');}
   }
   function clearURLs(){for(const url of imageURLs)URL.revokeObjectURL(url);imageURLs=[];}
+  let folderJob, folderPicker;
+  function chooseFolder(){
+    if(running||folderPicker)return;
+    folderPicker={album:destination(albumId),albumId,keep:keepOriginals,
+      recursive:panel().querySelector('[data-photo-folder-subfolders]').checked};
+    displayProgress('Choose a folder in Android Files.');
+    window.ArchiveNative.choosePhotoFolder();
+  }
+
+  function folderSelected(error){
+    const selection=folderPicker;
+    folderPicker=null;
+    if(error){displayProgress(error);return;}
+    if(selection)startFolderScan(selection);
+    else displayProgress('Folder linked. Tap Rescan linked folder to import it.');
+  }
+
+  function startFolderScan(selection){
+    if(running)return;
+    folderJob={...selection,request:crypto.randomUUID(),processing:false};
+    running=true;paused=false;
+    displayProgress('Looking for images in the selected folder…');
+    window.ArchiveNative.scanPhotoFolder(selection.recursive,folderJob.request);
+  }
+
+  async function folderScanned(result){
+    const job=folderJob;
+    if(!job||job.request!==result.request||job.processing)return;
+    job.processing=true;
+    let added=0,duplicates=0,failed=0,previewMissing=0;
+    try {
+      if(result.error)throw Error(result.error);
+      const scan=async()=>{
+        for(let start=0;start<result.count&&!paused;start+=100){
+          const page=JSON.parse(window.ArchiveNative.photoFolderPage(result.id,start));
+          if(!Array.isArray(page))throw Error('Folder access expired. Choose the folder again.');
+          for(const entry of page){
+            if(paused)break;
+            displayProgress('Scanning photo '+(entry.index+1)+' of '+result.count+' · '+entry.name);
+            try{
+              const format=catalog().identify(entry.name,entry.type);
+              if(format?.[0]!=='image'){failed++;continue;}
+              const url=new URL('/photo-folder-file',location.href);
+              url.searchParams.set('scan',result.id);url.searchParams.set('index',entry.index);
+              const response=await fetch(url,{cache:'no-store'});
+              if(!response.ok)throw Error('Photo unavailable.');
+              const bytes=await response.blob();
+              if(entry.size>0&&bytes.size!==entry.size)throw Error('The file changed during the scan.');
+              const file=new Blob([bytes],{type:format[1]});
+              const saved=await catalog().ingest(file,{name:entry.name,album:job.album,keep:job.keep,preview});
+              if(saved.duplicate)duplicates++;else added++;
+              if(!saved.preview)previewMissing++;
+            }catch(error){
+              failed++;
+              if(error.name==='QuotaExceededError')throw Error('Storage is full. Free some space and rescan.');
+            }
+          }
+        }
+      };
+      if(navigator.locks?.request)await navigator.locks.request('imag3-catalog-imports',scan);
+      else await scan();
+      const parts=[added+' added',duplicates+' exact matches',failed+' unreadable'];
+      if(result.skipped)parts.push(result.skipped+' empty or over 100 MiB');
+      if(result.unreadable)parts.push(result.unreadable+' folders unreadable');
+      if(previewMissing)parts.push(previewMissing+' without a preview');
+      displayProgress((paused?'Paused. Rescan to continue. ':result.count?'Folder scan finished. ':'No supported images found. ')+
+        parts.join(' · ')+(result.limited?' · Scan limit reached. Choose a smaller subfolder.':''));
+    }catch(error){displayProgress(error.message);}
+    finally{
+      folderJob=null;running=false;
+      if(job.albumId)browseAlbum(job.albumId);
+      displayProgress();void render();
+    }
+  }
+
   function displayProgress(message=queueStatus||queued()) {
     queueStatus=message;
     const node=panel();
     if(!node)return;
     node.querySelector('[data-photo-progress]').textContent=message;
+    const folder=node.querySelector('[data-photo-folder]');
+    if(folder){
+      folder.disabled=running||Boolean(folderPicker);
+      node.querySelector('[data-photo-folder-rescan]').disabled=running||Boolean(folderPicker)||!window.ArchiveNative.photoFolderLinked();
+    }
     node.querySelector('[data-photo-run]').disabled=running||!queue.length;
     node.querySelector('[data-photo-pause]').disabled=!running||paused;
     node.querySelector('#photo-pick').disabled=running;
@@ -474,7 +554,10 @@ window.ArchiveIntake = (() => {
         }else if(button.hasAttribute('data-photo-capture')){
           localStorage.setItem('imag3.catalog-camera-album',albumId);
           window.WorkOrder.capture('catalog');
-        }else if(button.hasAttribute('data-photo-review-rights'))window.RightsFoundry.reviewAlbum(filter.album);
+        }else if(button.hasAttribute('data-photo-folder'))chooseFolder();
+        else if(button.hasAttribute('data-photo-folder-rescan'))startFolderScan({album:destination(albumId),albumId,
+          keep:keepOriginals,recursive:panel().querySelector('[data-photo-folder-subfolders]').checked});
+        else if(button.hasAttribute('data-photo-review-rights'))window.RightsFoundry.reviewAlbum(filter.album);
         else if(button.hasAttribute('data-photo-curate')){
           const shell=root.querySelector('[data-curation="'+CSS.escape(filter.album)+'"]');
           if(shell){
@@ -501,7 +584,7 @@ window.ArchiveIntake = (() => {
   }
 
   return {getAsset:hash=>catalog().get(hash),savedOriginal:hash=>catalog().original(hash),saveCurated,preview,mount,bind,
-    wideAssets,openForStudio,importCapture,browseAlbum,targetAlbum,markup: `
+    wideAssets,openForStudio,importCapture,browseAlbum,targetAlbum,folderSelected,folderScanned,markup: `
     <section class="card photo-intake" id="photo-intake">
       <h2>Add media</h2>
       <div class="photo-controls">
@@ -513,6 +596,11 @@ window.ArchiveIntake = (() => {
         <button class="quiet" type="button" data-catalog-show-archives>ZIPs and Google Photos</button>
         <button class="quiet" type="button" data-catalog-show-albums>Manage albums</button>
       </div>
+      ${window.ArchiveNative?.choosePhotoFolder?`<div class="row">
+        <button class="quiet" type="button" data-photo-folder>Link photo folder</button>
+        <button class="quiet" type="button" data-photo-folder-rescan disabled>Rescan linked folder</button>
+        <label class="photo-option"><input type="checkbox" data-photo-folder-subfolders checked> Include subfolders</label>
+      </div>`:''}
       <details><summary>Import settings</summary>
         <label class="photo-option"><input type="checkbox" data-photo-originals checked> Keep full photo originals</label>
         <label class="photo-option"><input type="checkbox" data-photo-review-queue> Review the queue before importing</label>

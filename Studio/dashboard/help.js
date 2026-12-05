@@ -27,6 +27,7 @@
     ['[data-files],[data-zip],[data-open-album]','acquire']
   ];
   const rules=[
+    ['[data-photo-folder],[data-photo-folder-rescan]','Choose an import album, then grant read access to a folder in Android Files.','The scan adds supported photos using the catalog’s exact-match detection. Switch off Include subfolders to scan only the folder you chose.'],
     ['[data-photo-review-rights],[data-review-album]','Review the album before curation. Exclude images whose rights you cannot confirm, or flag reviewed images for licensing or optional timestamping.'],
     ['[data-wf-layer]','Switch between hosting connections, linked content, design and publication.','The private draft stays separate from the live gallery. Preview before release, or restore the last checkpoint.'],
     ['[data-wf-show],[data-wf-hide]','Filter by review, timestamp, registration or licensing consideration. Select the matching images whose visibility you want to change.','Preview and publish to apply the change to the public page and direct image URLs.'],

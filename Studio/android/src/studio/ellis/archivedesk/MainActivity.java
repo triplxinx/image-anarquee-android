@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
     private static final String HOME = "https://" + HOST + "/index.html";
     private static final int SELECT = 15;
     private static final int SAVE = 16;
-    private static final int TAKEOUT = 35, TAKEOUT_FOLDER = 36;
+    private static final int TAKEOUT = 35, TAKEOUT_FOLDER = 36, PHOTO_FOLDER = 37;
     private static final int ORDER_CAPTURE = 38, ORDER_EXPORT = 39;
     private static final int CARD_CAPTURE = 31, CARD_IMPORT = 33, CARD_EXPORT = 34;
     private static final long MAX_CATALOG_BYTES = 3L * 1024 * 1024;
@@ -98,6 +98,7 @@ public final class MainActivity extends Activity {
 
     private WebView browser;
     private TakeoutDocuments takeout;
+    private PhotoFolder photoFolder;
     private final AtomicBoolean takeoutScanning = new AtomicBoolean();
     private ValueCallback<Uri[]> pendingSelection;
     private final AtomicBoolean wideScouting = new AtomicBoolean();
@@ -119,6 +120,11 @@ public final class MainActivity extends Activity {
             exportVersion = saved.getString("workExportVersion");
         }
         takeout = new TakeoutDocuments(this);
+        photoFolder = new PhotoFolder(getContentResolver());
+        if(saved!=null){
+            String linked=saved.getString("photoFolder");
+            if(linked!=null)try{photoFolder.link(Uri.parse(linked));}catch(IOException ignored){}
+        }
         browser = new WebView(this);
         browser.setBackgroundColor(0xFF111018);
         browser.getSettings().setJavaScriptEnabled(true);
@@ -146,6 +152,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         browser.saveState(state);
+        state.putString("photoFolder",photoFolder.linkedUri());
         state.putString("pendingCard",pendingCard);
         state.putString("pendingView",pendingView);
         state.putString("pendingBundle",pendingBundle);
@@ -153,6 +160,12 @@ public final class MainActivity extends Activity {
         state.putString("workExportJob",exportJob);
         state.putString("workExportVersion",exportVersion);
         super.onSaveInstanceState(state);
+    }
+
+    private void photoFolderEvent(String method,String data){
+        runOnUiThread(()->{
+            if(!isDestroyed())browser.evaluateJavascript("window.ArchiveIntake?."+method+"("+data+")",null);
+        });
     }
 
     private static boolean local(Uri uri) {
@@ -175,6 +188,14 @@ public final class MainActivity extends Activity {
                     && "xxxznx.3xink.com".equals(uri.getHost()) && uri.getPort()==-1
                     && "/".equals(uri.getPath()) && "action=upload".equals(uri.getEncodedQuery())) return null;
             String path = uri.getPath();
+            if ("https".equals(uri.getScheme())&&HOST.equals(uri.getHost())&&uri.getPort()==-1
+                    && "/photo-folder-file".equals(path)&&"GET".equals(request.getMethod())&&!request.isForMainFrame()){
+                try{return photoFolder.read(uri.getQueryParameter("scan"),uri.getQueryParameter("index"));}
+                catch(IOException|RuntimeException ignored){
+                    return new WebResourceResponse("text/plain","UTF-8",410,"Photo unavailable",
+                        Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
+                }
+            }
             if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && uri.getPort() == -1
                     && "/takeout-bytes".equals(path) && "GET".equals(request.getMethod()) && !request.isForMainFrame()) {
                 try {
@@ -286,6 +307,17 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent intent) {
         super.onActivityResult(code, result, intent);
+        if(code==PHOTO_FOLDER){
+            String outcome="Folder selection canceled.";
+            if(result==RESULT_OK&&intent!=null&&intent.getData()!=null){
+                try {
+                    photoFolder.link(intent.getData());
+                    outcome="";
+                } catch(IOException error){outcome=error.getMessage();}
+            }
+            photoFolderEvent("folderSelected",org.json.JSONObject.quote(outcome));
+            return;
+        }
         if (code == TAKEOUT_FOLDER) {
             if (result != RESULT_OK || intent == null || intent.getData() == null) return;
             new Thread(() -> {
@@ -530,6 +562,38 @@ public final class MainActivity extends Activity {
                 try { startActivity(site); }
                 catch (ActivityNotFoundException ignored) { notifyUser("No browser is available to open Google Takeout."); }
             });
+        }
+
+        @JavascriptInterface public void choosePhotoFolder(){
+            runOnUiThread(()->{
+                try{
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),PHOTO_FOLDER);
+                }catch(ActivityNotFoundException ignored){
+                    photoFolderEvent("folderSelected",org.json.JSONObject.quote("Android Files was unavailable."));
+                }
+            });
+        }
+
+        @JavascriptInterface public boolean photoFolderLinked(){return photoFolder.linked();}
+
+        @JavascriptInterface public void scanPhotoFolder(boolean recursive,String request){
+            if(request==null||!request.matches("[0-9a-f-]{36}"))return;
+            new Thread(()->{
+                org.json.JSONObject response;
+                try{response=photoFolder.scan(recursive);}
+                catch(Exception error){
+                    response=new org.json.JSONObject();
+                    try{response.put("error",error.getMessage());}catch(org.json.JSONException ignored){}
+                }
+                try{response.put("request",request);}catch(org.json.JSONException ignored){}
+                photoFolderEvent("folderScanned",response.toString());
+            },"photo-folder-scan").start();
+        }
+
+        @JavascriptInterface public String photoFolderPage(String scan,int start){
+            try{return photoFolder.page(scan,start);}
+            catch(Exception ignored){return "null";}
         }
 
         @JavascriptInterface public void chooseTakeoutFolder() {
