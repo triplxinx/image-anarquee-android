@@ -449,6 +449,26 @@ window.Cockpit = (() => {
     flightGesture(grip);
     dock.innerHTML=Object.entries(stations).map(([id,item])=>'<button type="button" data-cp-station="'+id+'"><span aria-hidden=true>'+item.icon+
       '</span><strong>'+item.label+'</strong></button>').join('');
+    let dockTouch, lastDockTouch;
+    dock.addEventListener('pointerdown',event=>{
+      const control=event.target.closest('[data-cp-station]');
+      if(event.pointerType!=='touch'||!event.isPrimary||!control)return;
+      dockTouch={control,id:event.pointerId,x:event.clientX,y:event.clientY};
+    });
+    dock.addEventListener('pointercancel',event=>{if(dockTouch?.id===event.pointerId)dockTouch=null;});
+    dock.addEventListener('pointerup',event=>{
+      if(dockTouch?.id!==event.pointerId)return;
+      const {control,x,y}=dockTouch;
+      dockTouch=null;
+      if(Math.hypot(event.clientX-x,event.clientY-y)>12||
+        !control.contains(document.elementFromPoint(event.clientX,event.clientY)))return;
+      lastDockTouch={control,time:performance.now()};
+      changeStation(control.dataset.cpStation);
+    });
+    dock.addEventListener('click',event=>{
+      if(event.detail>0&&lastDockTouch?.control===event.target.closest('[data-cp-station]')&&
+        performance.now()-lastDockTouch.time<450)event.stopPropagation();
+    });
     const dialog=q('#cockpit-command-menu'), search=dialog.querySelector('input');
     commandLabels={cockpit:'Cockpit home',wide:'Wide Net opportunities',leads:'Lead Desk',launch:'Launch plan',albums:'Media Intake',
       folder:'Scan photo folder',takeout:'Google Takeout',camera:'ACID Camera',cards:'Trading card scanner',rights:'Ownership review',
