@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const path=require('node:path');
-const context=vm.createContext({window:{},console,Blob,Math,Date,TextEncoder,crypto:require('node:crypto').webcrypto});
+const context=vm.createContext({window:{},console,Blob,Math,Date,URL,TextEncoder,crypto:require('node:crypto').webcrypto});
 for(const f of ['curation-genome.js','deliverable-genome.js','curation-manufacture.js','workdesk.js']){
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../dashboard',f),'utf8'),context);
  Object.assign(context,context.window);
@@ -45,4 +45,26 @@ test('deliverable genome preflight and package integrity',async()=>{
  assert.equal(bytes.readUInt32LE(bytes.length-22),0x06054b50);
  assert.equal(bytes.readUInt16LE(bytes.length-12),3);
  fs.writeFileSync(process.env.FOUNDRY_TEST_ZIP||'/tmp/foundry-test-package.zip',bytes);
+});
+test('repeated opportunity refresh keeps the work order, edits and approval',()=>{
+ const workdesk=context.window.ArchiveWorkdesk;
+ context.window.WorkOrder={refreshStrip(){}};
+ const original={id:'existing',source:'https://example.com/lead?item=27&utm_source=first',board:'Test Board',
+   name:'Edited brief',category:'design',draft:'Reviewed pitch',approval:'reviewed',assetSelection:'a'.repeat(64)};
+ let rows=[original];
+ workdesk.connect({read:()=>rows,write:value=>{rows=value;return true;}});
+ const lead={url:'https://example.com/lead?utm_source=second&item=27',board:'Test Board',
+   name:'Source title',category:'licensing',background:'Description',caveat:'Check terms'};
+ const checked={checked:1,total:1,completed:['Test Board'],leads:[lead]};
+ workdesk.receive(checked);
+ workdesk.receive(checked);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].verified,true);
+ for(const [key,value] of Object.entries(original))assert.equal(rows[0][key],value);
+ workdesk.receive({checked:0,total:1,leads:[]});
+ assert.equal(rows[0].verified,true);
+ workdesk.receive({...checked,leads:[]});
+ assert.equal(rows[0].verified,false);
+ assert.equal(rows[0].draft,original.draft);
+ assert.equal(rows[0].assetSelection,original.assetSelection);
 });

@@ -100,6 +100,12 @@ public class HostService extends Service {
  if(!file.isFile())return newFixedLengthResponse(Response.Status.NOT_FOUND,"text/plain","Not found");
  if((relative.equals("index.html")||relative.equals("studio/index.html"))&&file.length()<4194304){String html=new String(java.nio.file.Files.readAllBytes(file.toPath()),java.nio.charset.StandardCharsets.UTF_8);String tag="<script src=\"/_pocket/widgets.js\" defer></script>";int at=html.toLowerCase(Locale.ROOT).lastIndexOf("</body>");html=at<0?html+tag:html.substring(0,at)+tag+html.substring(at);return newFixedLengthResponse(Response.Status.OK,"text/html; charset=utf-8",html);}
  String mime=NanoHTTPD.getMimeTypeForFile(name);
+ if(relative.matches("galleries/work-order-[a-f0-9-]{36}/index\\.html")){
+  Response gallery=LargeFiles.stream(file,s,"text/html; charset=utf-8",null);
+  gallery.addHeader("Content-Security-Policy","sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'");
+  gallery.addHeader("Cache-Control","no-store");
+  return gallery;
+ }
  return LargeFiles.stream(file,s,mime,null);
  }catch(Exception e){return newFixedLengthResponse(Response.Status.INTERNAL_ERROR,"text/plain","Unable to serve file");}}
  void index(File f,File root,org.json.JSONArray a,int depth)throws Exception{if(depth>8||a.length()>=2000||f.getName().startsWith(".")||!f.getCanonicalPath().startsWith(root.getCanonicalPath()+File.separator))return;String n=f.getName().toLowerCase(Locale.ROOT);if(Arrays.asList("private","drafts","credentials","secrets","config","revisions").contains(n))return;if(f.isDirectory()){File[] children=f.listFiles();if(children!=null)for(File child:children){if(a.length()>=2000)break;index(child,root,a,depth+1);}return;}if(!n.matches(".*\\.(jpg|jpeg|png|webp|gif|avif|pdf|txt|mp4|webm|mp3|wav)$"))return;String rel=f.getCanonicalPath().substring(root.getCanonicalPath().length()+1);org.json.JSONObject o=new org.json.JSONObject();o.put("name",f.getName());o.put("url","/"+android.net.Uri.encode(rel,"/"));o.put("modified",f.lastModified());a.put(o);}

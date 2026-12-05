@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
     private static final int SELECT = 15;
     private static final int SAVE = 16;
     private static final int TAKEOUT = 35, TAKEOUT_FOLDER = 36;
+    private static final int ORDER_CAPTURE = 38, ORDER_EXPORT = 39;
     private static final int CARD_CAPTURE = 31, CARD_IMPORT = 33, CARD_EXPORT = 34;
     private static final long MAX_CATALOG_BYTES = 3L * 1024 * 1024;
     private static final int BATCH = 500;
@@ -80,6 +81,7 @@ public final class MainActivity extends Activity {
         assets.put("/intake.js", "text/javascript");
         assets.put("/idle.js", "text/javascript");
         assets.put("/licensing.js", "text/javascript");
+        assets.put("/work-order.js", "text/javascript");
         assets.put("/workdesk.js", "text/javascript");
         assets.put("/studio-render.js", "text/javascript");
         assets.put("/studio.js", "text/javascript");
@@ -97,6 +99,8 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean wideScouting = new AtomicBoolean();
     private final AtomicBoolean scouting = new AtomicBoolean();
     private String pendingExport;
+    private String captureJob, exportJob, exportVersion;
+    private final AtomicBoolean orderExportWriting = new AtomicBoolean();
     private String pendingCard, pendingView, pendingBundle;
     private final AtomicBoolean cardScouting = new AtomicBoolean();
 
@@ -106,6 +110,9 @@ public final class MainActivity extends Activity {
             pendingCard = saved.getString("pendingCard");
             pendingView = saved.getString("pendingView");
             pendingBundle = saved.getString("pendingBundle");
+            captureJob = saved.getString("workCaptureJob");
+            exportJob = saved.getString("workExportJob");
+            exportVersion = saved.getString("workExportVersion");
         }
         takeout = new TakeoutDocuments(this);
         browser = new WebView(this);
@@ -126,7 +133,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);}
-    @Override protected void onResume(){super.onResume();if(browser!=null)browser.evaluateJavascript("window.syncBackgroundScout?.();window.refreshFoundrySetup?.();window.TakeoutIntake?.onForeground()",null);}
+    @Override protected void onResume(){super.onResume();if(browser!=null)browser.evaluateJavascript("window.syncBackgroundScout?.();window.refreshFoundrySetup?.();window.TakeoutIntake?.onForeground();window.WorkOrder?.cameraResult();window.WorkOrder?.syncNativeReceipts()",null);}
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == 91 && browser != null) {
@@ -138,6 +145,9 @@ public final class MainActivity extends Activity {
         state.putString("pendingCard",pendingCard);
         state.putString("pendingView",pendingView);
         state.putString("pendingBundle",pendingBundle);
+        state.putString("workCaptureJob",captureJob);
+        state.putString("workExportJob",exportJob);
+        state.putString("workExportVersion",exportVersion);
         super.onSaveInstanceState(state);
     }
 
@@ -308,6 +318,44 @@ public final class MainActivity extends Activity {
             }, "takeout-link").start();
             return;
         }
+        if(code==ORDER_CAPTURE) {
+            String job=captureJob;
+            captureJob=null;
+            if(result==RESULT_OK && intent!=null && job!=null){
+                String name=intent.getStringExtra("image");
+                if(CardFiles.resolve(this,name)!=null) {
+                    getSharedPreferences("work-order-capture",MODE_PRIVATE).edit()
+                        .putString("name",name).putString("job",job).commit();
+                    browser.evaluateJavascript("window.WorkOrder?.cameraResult()",null);
+                }
+            }
+            return;
+        }
+        if(code==ORDER_EXPORT){
+            String job=exportJob,version=exportVersion;
+            exportJob=null;exportVersion=null;
+            if(!cardId(job)||!cardId(version))return;
+            java.io.File file=orderExportFile(version);
+            Uri target=intent==null?null:intent.getData();
+            if(result!=RESULT_OK||target==null){
+                file.delete();
+                completeOrderExport(job,"Export canceled");
+            }else{
+                orderExportWriting.set(true);
+                new Thread(()->{
+                    String outcome="Approved ZIP saved";
+                    try(InputStream source=new java.io.FileInputStream(file);
+                        OutputStream sink=getContentResolver().openOutputStream(target)){
+                        if(sink==null)throw new IOException("No export destination");
+                        byte[] buffer=new byte[65536];
+                        for(int length;(length=source.read(buffer))!=-1;)sink.write(buffer,0,length);
+                    }catch(IOException|SecurityException e){outcome="Export failed. Retry from the approved package.";}
+                    finally{file.delete();orderExportWriting.set(false);}
+                    completeOrderExport(job,outcome);
+                },"work-order-export").start();
+            }
+            return;
+        }
         if (code == CARD_CAPTURE || code == CARD_IMPORT) {
             String card=pendingCard, view=pendingView;
             pendingCard=null;pendingView=null;
@@ -369,6 +417,17 @@ public final class MainActivity extends Activity {
             return;
         }
         runOnUiThread(() -> notifyUser("Export saved."));
+    }
+
+    private java.io.File orderExportFile(String version){
+        return new java.io.File(getCacheDir(),"work-order-export-"+version+".zip");
+    }
+
+    private void completeOrderExport(String job,String outcome){
+        WorkOrderReceipts.record(this,job,"Export",outcome);
+        runOnUiThread(()->{
+            if(!isDestroyed())browser.evaluateJavascript("window.WorkOrder?.syncNativeReceipts()",null);
+        });
     }
 
     private static boolean cardId(String id) {
@@ -838,9 +897,94 @@ public final class MainActivity extends Activity {
                 });
             }, "public-lead-scout").start();
         }
+        @JavascriptInterface public void openWorkOrderCamera(String job){
+            if(job==null||(!job.isEmpty()&&!cardId(job)))return;
+            runOnUiThread(()->{
+                if(captureJob!=null||getSharedPreferences("work-order-capture",MODE_PRIVATE).contains("name"))return;
+                captureJob=job;
+                startActivityForResult(new Intent(MainActivity.this,CardCameraActivity.class)
+                    .putExtra("view","General image").putExtra("returnPhoto",true),ORDER_CAPTURE);
+            });
+        }
+
+        @JavascriptInterface public String workOrderCapture(){
+            android.content.SharedPreferences saved=getSharedPreferences("work-order-capture",MODE_PRIVATE);
+            try{return new org.json.JSONObject().put("job",saved.getString("job",""))
+                .put("name",saved.getString("name","")).toString();}
+            catch(org.json.JSONException e){return "{}";}
+        }
+
+        @JavascriptInterface public void finishWorkOrderCapture(String name){
+            android.content.SharedPreferences saved=getSharedPreferences("work-order-capture",MODE_PRIVATE);
+            if(name!=null && name.equals(saved.getString("name",""))) {
+                saved.edit().clear().apply();
+                java.io.File file=CardFiles.resolve(MainActivity.this,name);
+                if(file!=null)file.delete();
+            }
+        }
+
+        @JavascriptInterface public String workOrderReceipts(){
+            return WorkOrderReceipts.pending(MainActivity.this);
+        }
+
+        @JavascriptInterface public void acknowledgeWorkOrderReceipt(String key){
+            if(cardId(key))WorkOrderReceipts.acknowledge(MainActivity.this,key);
+        }
+
+        @JavascriptInterface public boolean openWorkOrderGallery(String job,String version,String html){
+            try{
+                Intent editor=com.xxxink.bridge.FoundryActivity.stageWorkOrder(MainActivity.this,job,version,html);
+                runOnUiThread(()->startActivity(editor));
+                return true;
+            }catch(IOException e){return false;}
+        }
+
+        @JavascriptInterface public void saveWorkOrderFile(String job,String version,String name,String mime,String data){
+            if(!cardId(job)||!cardId(version)||data==null||data.length()>56_000_000||
+                !"application/zip".equals(mime)||name==null||!name.matches("[A-Za-z0-9_.-]{1,120}\\.zip"))return;
+            if(!orderExportWriting.compareAndSet(false,true)){
+                completeOrderExport(job,"Another export is in progress.");
+                return;
+            }
+            runOnUiThread(()->{
+                if(exportJob!=null||pendingExport!=null){
+                    orderExportWriting.set(false);
+                    completeOrderExport(job,"Finish the current export first.");
+                    return;
+                }
+                exportJob=job;exportVersion=version;
+                java.io.File file=orderExportFile(version);
+                new Thread(()->{
+                    try(InputStream source=new Base64InputStream(new ByteArrayInputStream(
+                        data.getBytes(StandardCharsets.US_ASCII)),android.util.Base64.DEFAULT);
+                        OutputStream sink=new java.io.FileOutputStream(file)){
+                        byte[] buffer=new byte[65536];
+                        for(int length;(length=source.read(buffer))!=-1;)sink.write(buffer,0,length);
+                    }catch(IOException e){
+                        file.delete();
+                        runOnUiThread(()->{
+                            exportJob=null;exportVersion=null;orderExportWriting.set(false);
+                            completeOrderExport(job,"Could not stage the export. Retry after checking free space.");
+                        });
+                        return;
+                    }
+                    runOnUiThread(()->{
+                        orderExportWriting.set(false);
+                        Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType(mime).putExtra(Intent.EXTRA_TITLE,name);
+                        try{startActivityForResult(save,ORDER_EXPORT);}
+                        catch(ActivityNotFoundException e){
+                            file.delete();exportJob=null;exportVersion=null;
+                            completeOrderExport(job,"Android Files was unavailable. The approved ZIP is still saved in the work order.");
+                        }
+                    });
+                },"work-order-stage-export").start();
+            });
+        }
+
         @JavascriptInterface public void saveFile(String name, String mime, String data) {
             runOnUiThread(() -> {
-                if (pendingExport != null) {notifyUser("Finish the current export first.");return;}
+                if (pendingExport != null || exportJob != null || orderExportWriting.get()) {notifyUser("Finish the current export first.");return;}
                 if (data == null || data.length() > 90_000_000) {
                     notifyUser("This file is too large for in-app export.");return;
                 }

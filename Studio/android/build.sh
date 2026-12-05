@@ -23,6 +23,9 @@ if [[ ! "$application_id" =~ ^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$ ]
 fi
 sed "s/studio\.ellis\.archivedesk\.foundry\.published/$application_id.published/" \
   "$project/android/AndroidManifest.xml" > "$build/AndroidManifest.xml"
+if [[ "$application_id" == studio.ellis.archivedesk.workorderreview ]]; then
+  sed -i 's/android:label="iMAG3 777 Foundry"/android:label="iMAG3 777 Review"/' "$build/AndroidManifest.xml"
+fi
 "$tools/aapt2" link --rename-manifest-package "$application_id" --custom-package studio.ellis.archivedesk.studio \
   -o "$build/base.apk" -I "$platform" --manifest "$build/AndroidManifest.xml" -A "$build/assets" --java "$build" "$build/resources.zip"
 mapfile -t sources < <(find "$project/android/src" "$build/studio" -type f -name '*.java' | sort)

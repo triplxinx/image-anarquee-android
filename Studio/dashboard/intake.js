@@ -142,7 +142,7 @@ window.ArchiveIntake = (() => {
         const url = r.thumbnail?URL.createObjectURL(r.thumbnail):'';
         if(url)imageURLs.push(url);
         return '<figure class="photo-record">'+(url?'<img src="'+url+'" alt="" loading="lazy">':'<div class="photo-placeholder">Preview unavailable</div>')+
-          '<figcaption><strong>'+clean(r.name)+'</strong><small>'+clean((r.albums||[r.album]).join(' · '))+(r.width?' · '+r.width+' × '+r.height:'')+'</small>'+(r.hasOriginal?'<button class="quiet" type="button" data-photo-original="'+clean(r.hash)+'">Save original</button>':'')+(r.hasEdit?'<button class="quiet" type="button" data-photo-edit-save="'+clean(r.hash)+'">Save edited image</button>':'')+((r.hasOriginal||r.hasEdit)?'<button class="quiet" type="button" data-photo-studio="'+clean(r.hash)+'">Compose in Studio</button>':'')+'<button class="quiet" type="button" data-photo-wide="'+clean(r.hash)+'">'+(r.wideEnabled===1?'Edit Wide Net tags':'Tag for Wide Net')+'</button></figcaption></figure>';
+          '<figcaption><strong>'+clean(r.name)+'</strong><small>'+clean((r.albums||[r.album]).join(' · '))+(r.width?' · '+r.width+' × '+r.height:'')+'</small>'+(r.hasOriginal?'<button class="quiet" type="button" data-photo-original="'+clean(r.hash)+'">Save original</button>':'')+(r.hasEdit?'<button class="quiet" type="button" data-photo-edit-save="'+clean(r.hash)+'">Save edited image</button>':'')+((r.hasOriginal||r.hasEdit)?'<button class="quiet" type="button" data-photo-studio="'+clean(r.hash)+'">Compose in Studio</button>':'')+'<button class="quiet" type="button" data-order-photo="'+clean(r.hash)+'">Use in work order</button><button class="quiet" type="button" data-photo-wide="'+clean(r.hash)+'">'+(r.wideEnabled===1?'Edit Wide Net tags':'Tag for Wide Net')+'</button></figcaption></figure>';
       }).join('');
       node.querySelector('[data-photo-previous]').disabled = offset===0;
       node.querySelector('[data-photo-next]').disabled = offset+pageSize>=total;
@@ -320,6 +320,8 @@ window.ArchiveIntake = (() => {
       if(event.target.closest('[data-publish-777]')){window.ArchiveNative?.publish777Media();return;}
       const tag=event.target.closest('[data-photo-wide]');
       if(tag)void wideEdit(tag.dataset.photoWide);
+      const attach=event.target.closest('[data-order-photo]');
+      if(attach)window.WorkOrder.chooseAsset(attach.dataset.orderPhoto).catch(error=>displayProgress(error.message));
       const compose=event.target.closest('[data-photo-studio]');
       if(compose)void composePhoto(compose.dataset.photoStudio);
       const original=event.target.closest('[data-photo-original]');
@@ -356,7 +358,7 @@ window.ArchiveIntake = (() => {
   async function savedOriginal(hash){
     return (await request('readonly',store=>store.get(hash)))?.original;
   }
-  return {saveCurated,savedOriginal,preview,mount,bind,wideAssets,openForStudio,markup: `
+  return {getAsset:hash=>request('readonly',store=>store.get(hash)),saveCurated,savedOriginal,preview,mount,bind,wideAssets,openForStudio,markup: `
     <section class="card photo-intake" id="photo-intake">
       <div class="spread"><div><p class="kicker">Image catalog</p><h2>Import photos</h2></div><span class="badge">50 per batch</span></div>
       <p>Choose the images you want to catalog. Imports are private to this browser or Android app. A thumbnail and file details are saved for each unique image.</p>

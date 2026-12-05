@@ -248,5 +248,5 @@ window.AlbumCurator=(()=>{
     }
   }
   window.addEventListener('pagehide',()=>{for(const s of sessions.values())for(const close of s.cleanup||[])close();});
-  return {controls,mount,rank,importTakeout};
+  return {controls,mount,rank,importTakeout,proof};
 })();

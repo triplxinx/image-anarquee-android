@@ -332,6 +332,7 @@ window.WideNet = (() => {
         Number(b[1].proof.active)-Number(a[1].proof.active)||
         Number(Boolean(a[1].proof.closed || a[0].activeStatus==='closed'))-Number(Boolean(b[1].proof.closed || b[0].activeStatus==='closed'))||
         b[1].score-a[1].score||Number(b[1].plan.fits)-Number(a[1].plan.fits)||b[1].assets.length-a[1].assets.length);
+    const savedOrders=window.ArchiveWorkdesk.trackedSources();
     q('[data-wide-output]').innerHTML=rows.length?rows.slice(0,400).map(([row,fit])=>`
       <article class="wide-listing">
         <h3>${esc(row.title)}</h3><p class="small">${esc(kinds[row.kind])} · ${esc(row.source||'Saved by you')} · ${esc(regions[row.region]||regions.global)}${row.closing?' · Apply by '+esc(row.closing):''}</p>
@@ -342,7 +343,7 @@ window.WideNet = (() => {
         <div class="row">${href(link(row.url),'Listing')}${href(link(row.official),'First-party evidence')}${href(routeLink(row.application),'Application route')}${fit.proof.measured?href(link(row.competitionSource),'Count evidence'):''}
           <button class="quiet" data-wide-edit="${esc(row.url)}">Review brief</button>
           <button class="quiet" data-track-brief="${esc(row.url)}">Track this lead</button>
-          <button class="quiet" data-wide-queue="${esc(row.url)}">Open in Workdesk</button>
+          <button class="quiet" data-wide-queue="${esc(row.url)}">${savedOrders.has(window.ArchiveWorkdesk.sourceKey(row.url))?'Open work order':'Start work order'}</button>
         </div>
       </article>`).join(''):'<p class="small">No briefs match this view.</p>';
     renderIdeas();
@@ -434,7 +435,8 @@ window.WideNet = (() => {
   const sourceRegion={'Grants.gov':'us','EU TED':'eu','On the Move':'global'};
   function ingest(rawRows, health, catalogs) {
     const rows=state.rows.slice();
-    const byUrl=new Map(rows.map((row,i)=>[row.url,i]));
+    const sourceKey=window.ArchiveWorkdesk.sourceKey;
+    const byUrl=new Map(rows.map((row,i)=>[sourceKey(row.url),i]));
     const byKey=new Map(rows.flatMap((row,i)=>row.providerKey?[[row.source+'|'+row.providerKey,i]]:[]));
     let added=0, changed=0;
     const candidates=new Map();
@@ -443,9 +445,9 @@ window.WideNet = (() => {
       if(!url||!raw.title||!Object.hasOwn(lanes,raw.lane)||!Object.hasOwn(kinds,raw.kind))continue;
       const source=String(raw.source||'').slice(0,120);
       const providerKey=String(raw.providerKey||'').slice(0,160);
-      const key=providerKey?source+'|'+providerKey:url;
+      const key=providerKey?source+'|'+providerKey:sourceKey(url);
       if(candidates.has(key) && String(candidates.get(key).providerTime||'')>String(raw.providerTime||''))continue;
-      const fields={title:String(raw.title).slice(0,180), description:String(raw.description||'').slice(0,2000),
+      const fields={listing:url,title:String(raw.title).slice(0,180), description:String(raw.description||'').slice(0,2000),
         closing:Number.isFinite(dated(raw.closing))?raw.closing:'', official, organizer:String(raw.organizer||'').slice(0,180),
         providerState:['open','closed'].includes(raw.providerState)?raw.providerState:'unknown'};
       candidates.set(key,{...fields,url,source,providerKey,providerTime:String(raw.providerTime||''),kind:raw.kind,lane:raw.lane,
@@ -457,21 +459,21 @@ window.WideNet = (() => {
     for(const [incoming] of ranked) {
       const {providerSnapshot:snapshot}=incoming;
       const key=incoming.providerKey?incoming.source+'|'+incoming.providerKey:'';
-      const index=byUrl.get(incoming.url)??byKey.get(key);
+      const index=byUrl.get(sourceKey(incoming.url))??byKey.get(key);
       if(index===undefined) {
         if (rows.length>=400 || incoming.providerState==='closed' || (incoming.closing&&incoming.closing<today()))continue;
-        byUrl.set(incoming.url,rows.length);
+        byUrl.set(sourceKey(incoming.url),rows.length);
         if(key)byKey.set(key,rows.length);
         rows.push(incoming);added++;continue;
       }
       const row=rows[index], previous=row.providerSnapshot;
       if (row.providerTime && incoming.providerTime && row.providerTime>incoming.providerTime)continue;
       if (!previous && row.source && row.source!==incoming.source && row.providerKey)continue;
-      const delta=previous?Object.keys(snapshot).filter(k=>snapshot[k]!==previous[k]):[];
+      const delta=previous?Object.keys(snapshot).filter(k=>(k!=='listing'||previous.listing)&&snapshot[k]!==previous[k]):[];
       if(!previous && Number.isFinite(dated(incoming.closing)) && row.closing && incoming.closing!==row.closing)delta.push('closing');
       const checkChanges=new Set(delta.flatMap(k=>({
         closing:['posting'],organizer:['organizer'],official:evidenceKeys,description:['posting','eligibility','pay','route'],
-        title:['posting'],providerState:['posting']}[k]||[])));
+        title:['posting'],listing:['posting','route'],providerState:['posting']}[k]||[])));
       const next={...row,providerSnapshot:snapshot,providerState:incoming.providerState,
         source:row.source||incoming.source,providerKey:incoming.providerKey||row.providerKey,
         providerTime:incoming.providerTime||row.providerTime,seenAt:incoming.seenAt};
@@ -484,6 +486,7 @@ window.WideNet = (() => {
         next.providerChanged='Source changed. Review the affected evidence before relying on this lead.';
       }
       if(key)byKey.set(key,index);
+      byUrl.set(sourceKey(incoming.url),index);
       rows[index]=next;
     }
     const next={...state,rows,catalogs:catalogs||state.catalogs,

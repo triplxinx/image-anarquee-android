@@ -65,7 +65,7 @@ window.ArchiveWorkdesk = (() => {
   ];
   const fields=['name','kind','category','source','contact','checked','deadline','notes','corroboration','keyword','evidence',
     'buy','demand','competition','views','clicks','purchases','due','volume','pay','rate','floor','available','requires','input','draft','approval','quoteHours','quoteRate','quoteCosts','quoteFee','quoteScope','assetSelection'];
-  let api, root, selected='', refreshText='';
+  let api, root, selected='', refreshText='', focusOnMount=false;
   const html = value => String(value??'').replace(/[&<>"']/g,key=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[key]));
   function https(value){
     try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password?url.href:'';}catch{return '';}
@@ -131,17 +131,18 @@ window.ArchiveWorkdesk = (() => {
     if(!api.write(next))return false;
     selected=row.id;
     cards();
+    window.WorkOrder.refreshStrip();
     return true;
   }
   function readForm(form){
     const data=new FormData(form);
-    const row=Object.fromEntries(fields.map(key=>{
+    const original=find();
+    const row={...original,...Object.fromEntries(fields.map(key=>{
       const value=String(data.get(key)??'');
       return [key,['input','draft'].includes(key)?value:value.trim()];
-    }));
-    const original=find();
-    if(original?.leadId)row.leadId=original.leadId;
-    if(original?.board && original.source===row.source)row.board=original.board;
+    }))};
+    if(original)row.assetSelection=original.assetSelection||'';
+    if(original?.source!==row.source){delete row.board;delete row.wideKey;delete row.wideIdea;delete row.wideContext;}
     if(original?.wideKey && original.source===row.source){
       row.wideKey=original.wideKey;
       row.wideIdea=original.wideIdea;
@@ -181,6 +182,7 @@ window.ArchiveWorkdesk = (() => {
   }
   function open(row){
     selected=row?.id??'';
+    if(row)window.WorkOrder.activate(row.id);
     const form=root.querySelector('[data-desk-form]');
     form.reset();
     for(const key of fields)if(row?.[key]!==undefined)form.elements.namedItem(key).value=row[key];
@@ -200,9 +202,32 @@ window.ArchiveWorkdesk = (() => {
       if(!url)continue;
       const link=document.createElement('a');link.className='quiet';link.href=url;link.textContent=label;links.append(link);
     }
+    if(row?.wideKey){
+      const source=window.WideNet.getBrief(row.wideKey);
+      const latest=source?.providerSnapshot;
+      if(latest){
+        const info=document.createElement('details');
+        const title=document.createElement('summary');
+        title.textContent='Latest source evidence'+(source.providerChanged?' · review changes':'');
+        const content=document.createElement('p');
+        content.textContent=[latest.title,latest.closing&&'Closes '+latest.closing,latest.providerState,latest.description].filter(Boolean).join(' · ');
+        info.append(title,content);
+        if(https(latest.listing)&&latest.listing!==row.source){
+          const listing=document.createElement('a');
+          listing.href=https(latest.listing);listing.textContent='Open current listing';
+          info.append(listing);
+        }
+        links.append(info);
+      }
+    }
     root.querySelector('[data-desk-result]').textContent=row?[
-      feasibility(row).label,row.wideContext,row.wideKey&&!current?'Wide Net evidence needs review.':''
+      feasibility(row).label,row.wideContext,window.WideNet.getBrief(row.wideKey)?.providerChanged || (row.wideKey&&!current?'Wide Net evidence needs review.':'')
     ].filter(Boolean).join(' · '):'';
+    const panel=root.querySelector('[data-work-order]');
+    panel.hidden=!row;
+    if(!row)delete panel.dataset.orderId;
+    if(row)window.WorkOrder.mount(panel,row);
+    root.querySelector('[data-desk-matches]').replaceChildren();
   }
   function proposal(row){
     if(row.category==='affiliate')return row.draft||row.notes||'Draft a disclosed recommendation.';
@@ -272,28 +297,29 @@ window.ArchiveWorkdesk = (() => {
     if(result.failed?.length)refreshText+=' Unavailable: '+result.failed.join(', ')+'.';
     if(result.checked){
       const rows=records().map(row=>({...row}));
-      const bySource=new Map(rows.map(row=>[row.source,row]));
+      const bySource=new Map(rows.map(row=>[sourceKey(row.source),row]));
       const completed=new Set(result.completed||[]);
       const seen=new Set();
       const added=[];
       const checked=new Date().toISOString().slice(0,10);
       for(const lead of result.leads){
         const source=https(lead.url);
-        if(!source||seen.has(source))continue;
-        seen.add(source);
-        const existing=bySource.get(source);
+        const key=sourceKey(source);
+        if(!key||seen.has(key))continue;
+        seen.add(key);
+        const existing=bySource.get(key);
         if(existing){
           // Keep edits, drafts and review decisions on manually entered records.
           if(existing.board || (existing.kind==='brief' && existing.notes===lead.background+' '+lead.caveat)){
-            Object.assign(existing,{checked,verified:true,board:lead.board,category:lead.category});
+            Object.assign(existing,{checked,verified:true,board:lead.board});
           }
         }else added.push({id:crypto.randomUUID(),name:lead.name,kind:'brief',category:lead.category,
           source,contact:source,checked,verified:true,board:lead.board,notes:lead.background+' '+lead.caveat});
       }
-      for(const row of rows)if(row.board&&completed.has(row.board)&&!seen.has(row.source))row.verified=false;
+      for(const row of rows)if(row.board&&completed.has(row.board)&&!seen.has(sourceKey(row.source)))row.verified=false;
       if(!api.write([...added,...rows]))refreshText+=' Workdesk update could not be saved. Export a backup and free space.';
     }
-    cards();
+    cards();window.WorkOrder.refreshStrip();
   }
   async function importOpportunities(file){
     if(!file||file.size>8*1024*1024)throw Error('Choose an opportunity feed up to 8 MiB.');
@@ -305,13 +331,14 @@ window.ArchiveWorkdesk = (() => {
     if(incoming?.version!==1||!Array.isArray(incoming.opportunities)||incoming.opportunities.length>5000)
       throw Error('Use a Workdesk version 1 feed with up to 5,000 opportunities.');
     const rows=records();
-    const seen=new Set(rows.map(row=>row.source).filter(Boolean));
+    const seen=new Set(rows.map(row=>sourceKey(row.source)).filter(Boolean));
     const added=[];
     for(const input of incoming.opportunities){
       if(!input||typeof input.name!=='string'||!input.name.trim()||!Object.hasOwn(categories,input.category))continue;
       const primary=https(input.source);
-      if(!primary||seen.has(primary))continue;
-      seen.add(primary);
+      const key=sourceKey(primary);
+      if(!key||seen.has(key))continue;
+      seen.add(key);
       const row={id:crypto.randomUUID(),name:input.name.trim().slice(0,180),category:input.category,
         source:primary,contact:contactHref(input.contact)?String(input.contact).slice(0,500):'',
         kind:['prospect','brief','intake','represented'].includes(input.kind)?input.kind:'prospect',verified:false,
@@ -335,18 +362,36 @@ window.ArchiveWorkdesk = (() => {
     return Math.ceil((hours*rate+cost)/(1-fee/100)*100)/100;
   }
   async function shortlist(form){
-    const row=readForm(form), target=new Set([row.name,row.notes,row.keyword,row.category].join(' ').toLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu)||[]);
+    const id=find()?.id, row=readForm(form), target=new Set([row.name,row.notes,row.keyword,row.category].join(' ').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);
     const today=new Date().toISOString().slice(0,10);
     const assets=await window.ArchiveIntake.wideAssets();
-    if(!form.isConnected)return;
+    if(!form.isConnected||find()?.id!==id)return;
     const eligible=assets.filter(a=>a.hasMedia&&a.rights==='cleared'&&(!a.rightsUntil||a.rightsUntil>=today)).map(a=>{
-      const terms=new Set([a.subjects,a.styles,a.name,a.album].join(' ').toLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu)||[]);
+      const terms=new Set([a.subjects,a.styles,a.name,a.album].join(' ').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);
       const matches=[...terms].filter(x=>target.has(x));
       return {a,matches,score:matches.length*3+(a.lane===row.category?2:0)};
     }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,30);
     const box=root.querySelector('[data-desk-matches]');box.replaceChildren();
-    const selected=new Set(String(form.elements.assetSelection.value).split(',').filter(Boolean));
-    for(const item of eligible){const label=document.createElement('label');const c=document.createElement('input');c.type='checkbox';c.checked=selected.has(item.a.hash);c.onchange=()=>{if(c.checked)selected.add(item.a.hash);else selected.delete(item.a.hash);form.elements.assetSelection.value=[...selected].join(',');form.elements.approval.value='draft';};label.append(c,document.createTextNode(item.a.name+' — '+(item.matches.join(', ')||'category match')));box.append(label,document.createElement('br'));}
+    const chosen=()=>new Set(String(find()?.assetSelection||'').split(',').filter(Boolean));
+    for(const item of eligible){
+      const label=document.createElement('label'), input=document.createElement('input');
+      input.type='checkbox';input.checked=chosen().has(item.a.hash);input.disabled=!id;
+      input.onchange=()=>{
+        if(find()?.id!==id)return;
+        const picked=chosen();
+        if(input.checked)picked.add(item.a.hash);else picked.delete(item.a.hash);
+        if(picked.size>24){input.checked=false;api.changed('A work order holds up to 24 images.');return;}
+        const assetSelection=[...picked].join(',');
+        const current=find();
+        if(update(id,{assetSelection,workSpec:{...current.workSpec,rights:false}})){
+          form.elements.assetSelection.value=assetSelection;
+          window.WorkOrder.mount(root.querySelector('[data-work-order]'),find());
+        }else input.checked=!input.checked;
+      };
+      label.append(input,document.createTextNode(item.a.name+' — '+(item.matches.join(', ')||'category match')));
+      box.append(label,document.createElement('br'));
+    }
+    if(!id&&eligible.length)box.prepend('Save this opportunity before selecting matches.');
     if(!eligible.length)box.textContent='No matching rights-cleared originals. Add asset tags in the photo catalog.';
   }
   function componentExport(row){
@@ -418,7 +463,11 @@ window.ArchiveWorkdesk = (() => {
       start=null;
     });
     if(find()?.category==='affiliate')root.querySelector('[data-desk-filter]').value='all';
-    cards();open(find());
+    cards();open(find() || get(window.WorkOrder.active()));
+    if(focusOnMount){
+      focusOnMount=false;
+      root.querySelector('[data-desk-editor-title]').scrollIntoView({block:'start'});
+    }
   }
   const markup=`
 <section class="workdesk" data-workdesk>
@@ -433,6 +482,7 @@ window.ArchiveWorkdesk = (() => {
   </section>
   <section class="card">
     <h2 data-desk-editor-title>New opportunity</h2><div class="row" data-desk-links></div>
+    <section data-work-order hidden></section>
     <form class="formgrid desk-form" data-desk-form>
       <div class="desk-fields"><label class="field">Buyer or prospect<input name="name" maxlength="180" required></label><label class="field">Deliverable category<select name="category">${options(Object.fromEntries(Object.entries(categories).map(([key,[label]])=>[key,label])),'licensing')}</select></label>
       <label class="field">Opportunity type<select name="kind">${options({prospect:'Cold prospect',brief:'First-party open brief',intake:'Standing intake',represented:'Brief from representative'},'prospect')}</select></label>
@@ -471,10 +521,58 @@ window.ArchiveWorkdesk = (() => {
     selected=row.id;
     return true;
   }
-  function openSource(source){const row=records().find(r=>r.source===source);if(!row||!root?.isConnected)return;open(row);if(!row.draft){const draft=proposal(row);root.querySelector('[data-desk-form]').elements.draft.value=draft;save({...row,draft,approval:'draft'});} }
+  function get(id){return records().find(row=>row.id===id);}
+  function sourceKey(value){
+    const safe=https(value);
+    if(!safe)return '';
+    const url=new URL(safe);
+    for(const key of [...url.searchParams.keys()]){
+      if(/^utm_/i.test(key)||['fbclid','gclid','msclkid'].includes(key.toLowerCase()))url.searchParams.delete(key);
+    }
+    url.searchParams.sort();
+    return url.href;
+  }
+  function focus(id,refresh=false){
+    const row=get(id);
+    if(!row)return;
+    const sameEditor=root?.querySelector('[data-work-order]')?.dataset.orderId===id;
+    selected=id;
+    window.WorkOrder.activate(id);
+    if(location.hash==='#workdesk' && root?.isConnected){
+      if(!sameEditor||refresh)open(row);
+      root.querySelector('[data-desk-editor-title]').scrollIntoView({block:'start'});
+    }else {focusOnMount=true;location.hash='workdesk';}
+  }
+  function openSource(source){
+    const key=sourceKey(source);
+    const row=key&&records().find(r=>sourceKey(r.source)===key);
+    if(!row)return;
+    if(!row.draft&&!save({...row,draft:proposal(row),approval:'draft'}))return;
+    focus(row.id,true);
+  }
+  function pitchHandoff(id){
+    const row=get(id);
+    if(row?.approval!=='reviewed'||!row.draft?.trim()){
+      root?.querySelector('[name=draft]')?.scrollIntoView({block:'center'});
+      throw Error('Review the pitch, choose Reviewed for handoff, then save the work order.');
+    }
+    const current=row.wideKey?window.WideNet.verifiedBrief(row.wideKey):null;
+    return {buyer:row.name,contact:row.wideKey?(current?.application||''):row.contact,source:current?.official||row.source,context:(row.notes||'').slice(0,700),
+      pitch:row.draft,project:row.workSpec?.title||row.name,scope:row.quoteScope,price:row.pay?'USD '+row.pay:''};
+  }
+  function update(id,changes){
+    const rows=records();
+    if(!rows.some(row=>row.id===id))return false;
+    const ok=api.write(rows.map(row=>row.id===id?{...row,...changes}:row));
+    if(!ok)return false;
+    cards();window.WorkOrder.refreshStrip();
+    return true;
+  }
   function addScoutedBrief(brief) {
     const rows=records();
-    const current=rows.find(row=>row.source===brief.url);
+    const source=sourceKey(brief.url);
+    if(!source)return false;
+    const current=rows.find(row=>sourceKey(row.source)===source);
     const {proof,plan,assets,cause,aesthetic}=brief.fit;
     const idea=brief.idea;
     if(!current || proof.active || current.wideKey) {
@@ -493,23 +591,22 @@ window.ArchiveWorkdesk = (() => {
         cause.length?'Cause terms: '+cause.join(', '):'',
         aesthetic.length?'Aesthetic terms: '+aesthetic.join(', '):'',
         idea?'Speculative product: '+idea.title+' — '+idea.fit:''].filter(Boolean).join('\n').slice(0,3000);
-      const row={...(current||{}),id:current?.id||crypto.randomUUID(),name:brief.organizer||brief.title,
-        kind:brief.kind==='intake'?'intake':'brief',category:brief.lane,source:brief.url,contact:brief.application||'',
-        deadline:brief.closing||'',checked:proof.checked||'',verified:proof.active,wideKey:brief.url,
+      const previous=current?.wideSource;
+      const fresh={deadline:brief.closing||'',contact:brief.application||''};
+      const sourceField=key=>!current?.[key] || (previous && previous[key]===current[key]) ? fresh[key] : current[key];
+      const row={...(current||{}),wideSource:fresh,id:current?.id||crypto.randomUUID(),name:current?.name||brief.organizer||brief.title,
+        kind:current?.kind||(brief.kind==='intake'?'intake':'brief'),category:current?.category||brief.lane,source:brief.url,contact:sourceField('contact'),
+        deadline:sourceField('deadline'),checked:proof.checked||'',verified:proof.active,wideKey:brief.url,
         notes:current?.notes||context,wideContext:context,wideIdea:Boolean(idea||current?.wideIdea)};
       if(idea){row.keyword=idea.title;row.evidence=idea.signal.url;row.buy=brief.buy||'';}
       if(!api.write(current?rows.map(existing=>existing.id===current.id?row:existing):[row,...rows]))return false;
     }
-    if(location.hash==='#workdesk')openSource(brief.url);
-    else {
-      window.addEventListener('hashchange',()=>openSource(brief.url),{once:true});
-      location.hash='workdesk';
-    }
+    openSource(brief.url);
     return true;
   }
   function fromLead(lead,draft,notes){
     const rows=records();
-    const existing=rows.find(row=>row.leadId===lead.id)||rows.find(row=>lead.url && row.source===lead.url && !row.leadId);
+    const existing=rows.find(row=>row.leadId===lead.id)||rows.find(row=>sourceKey(lead.url) && sourceKey(row.source)===sourceKey(lead.url));
     const row=existing?{...existing}:{id:crypto.randomUUID(),name:lead.name,kind:'brief',
       category:Object.hasOwn(categories,lead.lane)?lead.lane:'licensing',source:https(lead.url)||'',
       contact:contactHref(lead.contact)?lead.contact:'',verified:false,approval:'draft',
@@ -517,7 +614,7 @@ window.ArchiveWorkdesk = (() => {
     row.leadId=lead.id;
     if(!row.draft)row.draft=draft;
     if(!api.write(existing?rows.map(item=>item.id===row.id?row:item):[row,...rows]))return false;
-    selected=row.id;return true;
+    focus(row.id);return true;
   }
-  return {fromLead,openSource,addScoutedBrief,addCampaign,connect(adapter){api=adapter;},mount,markup,receive,leadIsActive,marketScore,feasibility,commercialQuote};
+  return {get,update,focus,sourceKey,trackedSources:()=>new Set(records().map(row=>sourceKey(row.source))),pitchHandoff,fromLead,openSource,addScoutedBrief,addCampaign,connect(adapter){api=adapter;},mount,markup,receive,leadIsActive,marketScore,feasibility,commercialQuote};
 })();

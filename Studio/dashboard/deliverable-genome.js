@@ -35,12 +35,19 @@ window.DeliverableGenome=(()=>{
   }
   const end=new Uint8Array(22),e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,entries.length,true);e.setUint16(10,entries.length,true);e.setUint32(12,centralSize,true);e.setUint32(16,offset,true);return new Blob([...chunks,...central,end],{type:'application/zip'});
  }
- async function packageProduct(product,config,qc,picks,options){
+ async function packageProduct(product,config,qc,picks,options,originals=[]){
   const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await product.blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
   const manifest={schema:1,created:new Date().toISOString(),file:product.name,sha256:sha,bytes:product.blob.size,configuration:config,qualityControl:qc,sourceMode:options.resolution,rightsAttested:!!options.rights,assets:picks.filter(p=>p.chosen).map(p=>({name:p.row.name,sourceId:p.row.key,savedHash:p.row.saved,width:p.row.width,height:p.row.height})),status:'draft; human approval required'};
+  if(originals.length){
+   manifest.originals=[];
+   for(const {name,blob} of originals){
+    const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
+    manifest.originals.push({name,bytes:blob.size,sha256});
+   }
+  }
   const json=new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'});
   const readme=new Blob(['777 PRODUCTION PACKAGE\nReview output, rights, source identity, color, trim and supplier requirements before delivery.\nDPI is a planning target, not embedded print certification.\nSee manifest.json for checks and SHA-256.'],{type:'text/plain'});
-  return {name:product.name.replace(/\.[^.]+$/,'')+'-package.zip',blob:await zip([{name:product.name,blob:product.blob},{name:'manifest.json',blob:json},{name:'README.txt',blob:readme}])};
+  return {name:product.name.replace(/\.[^.]+$/,'')+'-package.zip',blob:await zip([{name:product.name,blob:product.blob},{name:'manifest.json',blob:json},{name:'README.txt',blob:readme},...originals])};
  }
  return {defaults,normalize,preflight,zip,crc32,packageProduct};
 })();

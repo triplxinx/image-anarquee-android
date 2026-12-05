@@ -251,6 +251,7 @@ function render(){
   window.AlbumCurator.mount(view,state.albums);
   window.TakeoutIntake.mount(view);
   openRequested();
+  window.WorkOrder.refreshStrip();
 }
 function download(filename,body,mime){
   const blob=body instanceof Blob?body:new Blob([body],{type:mime});
@@ -501,7 +502,14 @@ window.CardDesk.connect({
   changed:toast
 });
 
+document.getElementById('current-work-order').onclick=()=>window.ArchiveWorkdesk.focus(window.WorkOrder.active());
+for(const close of document.querySelectorAll('[data-order-close]'))close.onclick=()=>close.closest('dialog').close();
+const captureJob=document.getElementById('start-work-capture');
+captureJob.hidden=!window.ArchiveNative?.openWorkOrderCamera;
+captureJob.onclick=()=>window.WorkOrder.capture();
 render();
+void window.WorkOrder.cameraResult();
+window.WorkOrder.syncNativeReceipts();
 
 window.receiveAffiliateChoice=()=>{
   if(!window.ArchiveNative?.pendingAffiliateChoice?.())return;

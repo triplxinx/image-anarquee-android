@@ -27,6 +27,11 @@
     ['[data-files],[data-zip],[data-open-album]','acquire']
   ];
   const rules=[
+    ['[data-order-action="build"]','Check the selected originals and use Deliverable Genome to build a private ZIP and a separate watermarked gallery.','Review both outputs and the quality warnings before approving.'],
+    ['[data-order-action="pitch"]','Carry the saved, reviewed pitch and watermarked cover into the private Offer Desk.','Review the buyer, proof and access in the Offer Desk before issuing a link.'],
+    ['[data-order-action="site"]','Open the approved watermarked gallery in a private Website Studio draft.','Review the gallery there. Use Publish only when you want that separate gallery page to become public.'],
+    ['[data-order-photo],[data-order-files],[data-order-capture]','Add an image to a private work order. The catalog keeps the original or an explicitly chosen edit.','Order the selected images, confirm permitted use and build the package.'],
+    ['[data-order-move],[data-order-remove]','Reorder or remove an image from this work order. Review rights and rebuild after changing the selection.'],
     ['[data-takeout-link],[data-takeout-files]','Select one or more downloaded Takeout ZIP parts or a regular album ZIP.','Open the ZIPs together so iMAG3 can find all album folders. Keep linked ZIPs on the phone for access to their originals.'],
     ['[data-import-found]','Import the checked albums into the Album queue.','Photos are indexed locally for curation. Once the scan completes, use the Curate button for the album you want to work with.'],
     ['[data-mutate]','Generate a new intersection of unlocked curatorial dimensions.','Lock dimensions you want to keep. Review the proposed concept, then Curate.'],
