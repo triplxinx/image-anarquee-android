@@ -4,7 +4,7 @@ const leads = window.ARCHIVE_LEADS.slice();
 const steps = window.ARCHIVE_PLAN;
 const key = 'archive-launch-desk.v1';
 const statuses = ['To contact','Contacted','Replied','Quoted','Booked','Paid','Paused','Closed'];
-const names = {wide:'Wide Net',studio:'Authoring Studio',launch:'Launch plan',leads:'Lead desk',albums:'Media Intake',rights:'Ownership review',website:'Website Studio',systems:'Systems',workdesk:'Workdesk',cards:'Trading cards',affiliates:'Affiliates',merch:'XXXINK merch'};
+const names = {cockpit:'Cockpit',wide:'Wide Net',studio:'Authoring Studio',launch:'Launch plan',leads:'Lead desk',albums:'Media Intake',rights:'Ownership review',website:'Website Studio',systems:'Systems',workdesk:'Workdesk',cards:'Trading cards',affiliates:'Affiliates',merch:'XXXINK merch'};
 const seedAlbums = [
   {id:'boooo',name:'BOOOO',url:'',rights:'Review needed',notes:'Seattle night, cityscapes, street documentary. Review depicted artwork and signs per use.'},
   {id:'prnto',name:'PRNTO',url:'',rights:'Review needed',notes:'Glitch, mirrored texture and monochrome studies. Find clean originals where previews show app controls.'},
@@ -89,7 +89,7 @@ function options(list,selected,placeholder){
   return (placeholder===undefined?'':'<option value="">'+esc(placeholder)+'</option>')+
     list.map(value=>'<option'+(value===selected?' selected':'')+'>'+esc(value)+'</option>').join('');
 }
-function current(){const tab=location.hash.slice(1);return names[tab]?tab:'launch';}
+function current(){const tab=location.hash.slice(1);return Object.hasOwn(names,tab)?tab:'cockpit';}
 function data(id){return state.tracking[id]??{};}
 function statusOf(id){return data(id).status||statuses[0];}
 function dateISO(date=new Date()){return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');}
@@ -234,7 +234,7 @@ function render(){
   document.querySelectorAll('[data-tab]').forEach(a=>{
     if(a.dataset.tab===(inDesk?'opportunities':tab))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   });
-  view.innerHTML={wide:()=>window.WideNet.markup,studio:()=>window.ArchiveStudio.markup,launch:renderLaunch,leads:renderLeads,albums:renderAlbums,rights:window.RightsFoundry.reviewMarkup,website:window.RightsFoundry.websiteMarkup,systems:renderSystems,merch:()=>window.Merch.markup,affiliates:()=>window.AffiliateCampaigns.markup,workdesk:() => window.ArchiveWorkdesk.markup,cards:()=>window.CardDesk.markup}[tab]();
+  view.innerHTML={cockpit:window.Cockpit.renderHome,wide:()=>window.WideNet.markup,studio:()=>window.ArchiveStudio.markup,launch:renderLaunch,leads:renderLeads,albums:renderAlbums,rights:window.RightsFoundry.reviewMarkup,website:window.RightsFoundry.websiteMarkup,systems:renderSystems,merch:()=>window.Merch.markup,affiliates:()=>window.AffiliateCampaigns.markup,workdesk:() => window.ArchiveWorkdesk.markup,cards:()=>window.CardDesk.markup}[tab]();
   if(tab==='wide')window.WideNet.mount(view);
   if(tab==='studio')void window.ArchiveStudio.mount(view);
   if(tab==='merch')window.Merch.mount(view,()=>state.merch||{},(id,draft)=>{
@@ -261,6 +261,7 @@ function render(){
   }
   window.TakeoutIntake.mount(view);
   openRequested();
+  window.Cockpit.mount(tab,state.albums);
   window.WorkOrder.refreshStrip();
 }
 function download(filename,body,mime){

@@ -237,6 +237,8 @@ window.AlbumCurator=(()=>{
         q('rank').className=s.rows.length?'primary':'quiet';q('review').hidden=!s.picks.length;q('pick-controls').hidden=!s.picks.length;
         q('save').disabled=q('publish').disabled=q('manufacture').disabled=q('validate').disabled=q('product-desk').disabled=q('verify-gallery').disabled=s.busy;q('message').textContent=s.message;
       }
+      const signalShortlist=()=>window.Cockpit?.receiveSelection('shortlist',
+        s.picks.filter(p=>p.chosen).map(p=>p.row.saved),String(a.id));
       let drawId=0;
       async function draw(){
         const ticket=++drawId;
@@ -246,7 +248,7 @@ window.AlbumCurator=(()=>{
         q('picks').replaceChildren();
         for(const p of s.picks){
           const label=document.createElement('label'),check=document.createElement('input'),img=document.createElement('img');
-          check.type='checkbox';check.checked=p.chosen;check.onchange=()=>{p.chosen=check.checked;persistSettings(a.id,s).catch(e=>report(e.message));};
+          check.type='checkbox';check.checked=p.chosen;check.onchange=()=>{p.chosen=check.checked;signalShortlist();persistSettings(a.id,s).catch(e=>report(e.message));};
           if(p.row.thumbnail)img.src=URL.createObjectURL(p.row.thumbnail);img.alt='';img.width=96;
           img.onload=img.onerror=()=>URL.revokeObjectURL(img.src);
           label.append(check,img,document.createTextNode(p.row.name+' · '+p.reason));q('picks').append(label);
@@ -265,7 +267,7 @@ window.AlbumCurator=(()=>{
       }
       q('album-link').value=localStorage.getItem('777-album-link:'+a.id)||a.url||'';
       q('open-album').onclick=()=>{try{const u=new URL(q('album-link').value);if(u.protocol!=='https:'||!['photos.app.goo.gl','photos.google.com'].includes(u.hostname)||u.username||u.password)throw Error('Enter a Google Photos HTTPS album link');localStorage.setItem('777-album-link:'+a.id,u.href);const link=document.createElement('a');link.href=u.href;link.target='_blank';link.rel='noopener';link.click();}catch(e){report(e.message);}};
-      q('clear-scan').onclick=()=>work(async()=>{s.picks=[];report('Shortlist cleared.');});
+      q('clear-scan').onclick=()=>work(async()=>{s.picks=[];signalShortlist();report('Shortlist cleared.');});
       q('brief').onchange=()=>{s.brief=q('brief').value;persistSettings(a.id,s).catch(e=>report(e.message));};
       q('limit').onchange=()=>{s.limit=Number(q('limit').value)||12;persistSettings(a.id,s).catch(e=>report(e.message));};
       if(!android){
@@ -289,10 +291,12 @@ window.AlbumCurator=(()=>{
         s.rows=(await albumRows(a)).rows;
         s.picks=CurationGenome.rank(s.rows,s.brief,window.WideNet?.currentDemandTitles?.()||[],
           Math.max(1,Math.min(60,s.limit)),s.genome);
+        signalShortlist();
         report('Review '+s.picks.length+' suggested photos. Uncheck any you want to leave out.');
       });
       for(const [key,selected] of [['pick-all',true],['pick-none',false]])q(key).onclick=()=>work(async()=>{
         for(const pick of s.picks)pick.chosen=selected;
+        signalShortlist();
       });
       q('review-album').onclick=()=>RightsFoundry.reviewAlbum(String(a.id));
       q('save').onclick=()=>work(async()=>{
@@ -330,7 +334,7 @@ window.AlbumCurator=(()=>{
         }catch(error){report(error.message);}
         finally{refreshing=false;}
       }
-      root.ontoggle=()=>void refresh();
+      root.ontoggle=async()=>{await refresh();if(root.open&&s.picks.length)signalShortlist();};
       live.push(()=>void refresh());
       update();
       if(root.open)void refresh();

@@ -27,6 +27,11 @@
     ['[data-files],[data-zip],[data-open-album]','acquire']
   ];
   const rules=[
+    ['[data-cp-station]','Open a cockpit station and its connected tools.','Your active work order and asset tray follow you when you switch.'],
+    ['[data-cp-drag]','Attach the asset tray to the active work order. Tap here or drag to Make.','Move away from Make before letting go to cancel the transfer.'],
+    ['[data-cp-console]','See current local hosting and open Termux, Website Studio, setup, or backups.'],
+    ['[data-cp-motion]','Reduce cockpit animation. Your operating system’s reduced-motion setting is also respected.'],
+    ['[data-cp-search]','Search all iMAG3 tools by name. A keyboard can also open this menu with Ctrl or Command plus K.'],
     ['[data-photo-folder],[data-photo-folder-rescan]','Choose an import album, then grant read access to a folder in Android Files.','The scan adds supported photos using the catalog’s exact-match detection. Switch off Include subfolders to scan only the folder you chose.'],
     ['[data-photo-review-rights],[data-review-album]','Review the album before curation. Exclude images whose rights you cannot confirm, or flag reviewed images for licensing or optional timestamping.'],
     ['[data-wf-layer]','Switch between hosting connections, linked content, design and publication.','The private draft stays separate from the live gallery. Preview before release, or restore the last checkpoint.'],

@@ -446,6 +446,7 @@ window.ArchiveIntake = (() => {
   }
 
   function browseAlbum(id) {
+    window.Cockpit?.selectAlbum(String(id));
     filter.album=String(id);filter.kind='';filter.search='';filter.source='';filter.rights='';filter.duplicate=false;offset=0;
     const node=panel();
     if(node){
@@ -479,7 +480,7 @@ window.ArchiveIntake = (() => {
     });
     root.addEventListener('change',async event=>{
       const input=event.target;
-      if(input.matches('[data-photo-album]')){albumId=input.value;return;}
+      if(input.matches('[data-photo-album]')){albumId=input.value;window.Cockpit?.selectAlbum(albumId);return;}
       if(input.matches('[data-photo-originals]')){
         keepOriginals=input.checked;
         try{localStorage.setItem('imag3.intake.keep-originals',keepOriginals?'1':'0');}catch{}
@@ -493,12 +494,13 @@ window.ArchiveIntake = (() => {
       if(input.hasAttribute('data-photo-select')){
         if(input.checked&&selection.size>=500){input.checked=false;displayProgress('Select up to 500 assets for a single album update.');}
         if(input.checked)selection.add(input.dataset.photoSelect);else selection.delete(input.dataset.photoSelect);
-        showSelection();return;
+        showSelection();window.Cockpit?.receiveSelection('catalog',selection);return;
       }
       if(input.hasAttribute('data-catalog-target')){showSelection();return;}
       const key=input.dataset.catalogFilter;
       if(key){
         filter[key]=input.type==='checkbox'?input.checked:input.value;
+        if(key==='album')window.Cockpit?.selectAlbum(filter.album);
         offset=0;void render();
         return;
       }
@@ -532,9 +534,9 @@ window.ArchiveIntake = (() => {
           if(!album||!selection.size)return;
           const count=selection.size;
           await catalog().addToAlbum([...selection],album);
-          selection.clear();showSelection();
+          selection.clear();showSelection();window.Cockpit?.receiveSelection('catalog',selection);
           displayProgress(count+' assets added to '+album.name+'.');void render();
-        }else if(button.hasAttribute('data-catalog-clear')){selection.clear();showSelection();void render();}
+        }else if(button.hasAttribute('data-catalog-clear')){selection.clear();showSelection();window.Cockpit?.receiveSelection('catalog',selection);void render();}
         else if(button.hasAttribute('data-catalog-show-archives')||button.hasAttribute('data-catalog-show-albums')){
           const detail=root.querySelector(button.hasAttribute('data-catalog-show-archives')?'[data-catalog-archives]':'[data-catalog-albums]');
           detail.open=true;detail.scrollIntoView({block:'start'});

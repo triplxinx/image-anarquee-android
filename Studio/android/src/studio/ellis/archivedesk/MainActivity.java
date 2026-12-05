@@ -42,6 +42,8 @@ public final class MainActivity extends Activity {
     private static final Map<String,String> ASSETS;
     static {
         Map<String,String> assets = new LinkedHashMap<>();
+        assets.put("/cockpit.js", "text/javascript");
+        assets.put("/cockpit.css", "text/css");
         assets.put("/index.html", "text/html");
         assets.put("/styles.css", "text/css");
         assets.put("/ocr/tesseract.min.js","text/javascript");
@@ -654,6 +656,10 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void openScoutNotificationSettings() {
             runOnUiThread(() -> startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        }
+
+        @JavascriptInterface public void cockpitTick(){
+            runOnUiThread(()->browser.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK));
         }
 
         @JavascriptInterface public String foundrySetupStatus() {

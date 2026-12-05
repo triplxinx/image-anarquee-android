@@ -23,7 +23,9 @@ if [[ ! "$application_id" =~ ^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$ ]
 fi
 sed "s/studio\.ellis\.archivedesk\.foundry\.published/$application_id.published/" \
   "$project/android/AndroidManifest.xml" > "$build/AndroidManifest.xml"
-if [[ "$application_id" == studio.ellis.archivedesk.workorderreview ]]; then
+if [[ "$application_id" == studio.ellis.archivedesk.cockpitreview ]]; then
+  sed -i 's/android:label="iMAG3 777 Foundry"/android:label="iMAG3 777 Cockpit Review"/' "$build/AndroidManifest.xml"
+elif [[ "$application_id" == studio.ellis.archivedesk.workorderreview ]]; then
   sed -i 's/android:label="iMAG3 777 Foundry"/android:label="iMAG3 777 Review"/' "$build/AndroidManifest.xml"
 elif [[ "$application_id" == studio.ellis.archivedesk.mediareview ]]; then
   sed -i 's/android:label="iMAG3 777 Foundry"/android:label="iMAG3 777 Media Review"/' "$build/AndroidManifest.xml"

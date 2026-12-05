@@ -54,16 +54,16 @@ window.WorkOrder = (() => {
     const row = window.ArchiveWorkdesk.get(activeId);
     const render = ++stripRender;
     strip.hidden = !row;
-    if (!row) return;
+    if (!row) { window.Cockpit?.updateJob(null); return; }
     const label = strip.querySelector('strong'), status = strip.querySelector('small');
     label.textContent = row.name;
     status.textContent = hashes(row).length ? 'Build or review package' : 'Choose assets';
-    try {
-      const pkg = await packageFor(row.id);
-      if (render !== stripRender) return;
-      if (matching(pkg?.approved,row)) status.textContent = 'Approved · choose delivery';
-      else if (matching(pkg?.candidate,row)) status.textContent = 'Package ready to review';
-    } catch {}
+    const pkg = await packageFor(row.id).catch(()=>null);
+    if (render !== stripRender) return;
+    let ready = '';
+    if (matching(pkg?.approved,row)) { ready = 'approved'; status.textContent = 'Approved · choose delivery'; }
+    else if (matching(pkg?.candidate,row)) { ready = 'candidate'; status.textContent = 'Package ready to review'; }
+    window.Cockpit?.updateJob({id:row.id,title:row.name,hashes:hashes(row),status:status.textContent,ready});
   }
 
   function update(id, changes) {
@@ -80,6 +80,29 @@ window.WorkOrder = (() => {
     const rights = document.querySelector('[data-work-order][data-order-id="'+id+'"] [data-order-spec=rights]');
     if (rights) rights.checked = false;
     currentPanel?.refresh(id);
+  }
+
+  async function attachSelection(id, selection, title) {
+    const incoming = [...new Set(selection)];
+    if (!incoming.length || incoming.some(hash=>!/^[a-f0-9]{64}$/.test(hash))) throw Error('Choose catalog images to attach.');
+    if (incoming.length > cap) throw Error('A work order holds up to '+cap+' images.');
+    for (const hash of incoming) {
+      const asset = await MediaCatalog.metadata(hash);
+      if (asset?.kind !== 'image' || !asset.preview) throw Error('Each selection needs a usable catalog image preview.');
+      await MediaCatalog.assertRights(asset);
+    }
+    if (!id) id = create(title || 'Image selection');
+    const row = window.ArchiveWorkdesk.get(id);
+    if (!row) throw Error('Open a saved work order first.');
+    const previous = hashes(row);
+    const combined = [...new Set([...previous,...incoming])];
+    if (combined.length > cap) throw Error('A work order holds up to '+cap+' images.');
+    if (combined.length !== previous.length) {
+      update(id,{assetSelection:combined.join(','),workSpec:{...settings(row),rights:false}});
+      currentPanel?.refresh(id);
+      void refreshStrip();
+    }
+    return id;
   }
 
   async function importAsset(id, blob, filename) {
@@ -465,5 +488,5 @@ window.WorkOrder = (() => {
     void refresh(id);
   }
 
-  return {mount,chooseAsset,activate,active:()=>activeId,refreshStrip,cameraResult,capture,receipt,syncNativeReceipts};
+  return {mount,chooseAsset,attachSelection,activate,active:()=>activeId,refreshStrip,cameraResult,capture,receipt,syncNativeReceipts};
 })();
